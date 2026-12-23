@@ -159,6 +159,21 @@ private func level(_ x: [Float]) -> Float { Float(rms(x.map(Double.init))) }
     #expect(abs(amplitude(of: 400, in: channel(out, 0)) - 0.3) < 0.001)
   }
 
+  @Test func absurdlyStackedBoostsStillStopAtTheCeiling() {
+    let context = makeContext(), x = interleaved(sine(400, frames: 4800, amplitude: 0.9))
+    var s = SoundSettings()
+    s.eq.mode = .expert
+    s.eq.expert = (0..<64).map { _ in EQBand(frequency: 400, gain: 30, q: 1) }     // 1920 dB
+    s.eq.autoPreamp = false
+    s.eq.preampDB = 12
+    context.mailbox.publish(ParamSnapshot(params: SoundDesign.parameters(s, .init(sampleRate: rate))))
+    for _ in 0..<20 { #expect(render(context, inputs: [x], frames: 4800)[0].allSatisfy { abs($0) <= 0.945 }) }
+    context.mailbox.publish(ParamSnapshot())
+    var out: [Float] = []
+    for _ in 0..<40 { out = render(context, inputs: [x], frames: 4800)[0] }
+    #expect(abs(amplitude(of: 400, in: channel(out, 0)) - 0.9) < 0.001)
+  }
+
   @Test func theLipSyncDelayKeepsTheWholeSound() {
     let context = makeContext(), silence = [Float](repeating: 0, count: 9600)
     context.mailbox.publish(ParamSnapshot(outputs: [.init(delay: 24_000)], silenceFrames: 4800))

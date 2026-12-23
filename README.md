@@ -52,7 +52,7 @@ Measured on an Apple M4 Pro with the output at 96 kHz. Memory is what Activity M
 - Microphone level and mute.
 
 **Volume**
-- One volume control: 0–100% is the Mac's own volume, and 100–200% adds up to +12 dB.
+- One volume control: 0–100% is the Mac's own volume, and 100–200% adds up to +12 dB. Boost never follows you to another output.
 - The volume keys continue past 100%, and work on HDMI and DisplayPort outputs that macOS can't adjust.
 - A true-peak limiter stops clipping without distorting bass.
 
@@ -62,20 +62,20 @@ Measured on an Apple M4 Pro with the output at 96 kHz. Memory is what Activity M
 - A sleep timer that fades out.
 
 **Profiles and control**
-- Save the whole sound as a profile and switch between them. **Compare** plays the original at the same loudness, so you hear the difference and not the volume.
+- Save the whole sound as a profile and switch between them. If one replaces a sound you hadn't saved, you can bring it back. **Compare** plays the original at the same loudness, so you hear the difference and not the volume.
 - Eight keyboard shortcuts you can set, and `eqbar://` links for Shortcuts, Raycast, Stream Deck and scripts:
 
 | Link | |
 |---|---|
 | `eqbar://on` `off` `toggle` `compare` `mute` `unmute` | |
-| `eqbar://volume?set=60` | percent, up to 200 |
+| `eqbar://volume?set=60` | percent, up to 100 |
 | `eqbar://profile?name=Evening` `eqbar://profile/next` | |
 | `eqbar://preset?name=Rock` | |
 | `eqbar://output?name=AirPods` `eqbar://output/next` | |
-| `eqbar://mic/mute` `mic/unmute` `mic/toggle` | |
+| `eqbar://mic/mute` | |
 | `eqbar://sleep?minutes=45` | 0 cancels |
 
-Links can come from anywhere, web pages included, so none of them can record, install or delete anything.
+Links can come from anywhere, web pages included, so none of them can record, switch a microphone on, boost the volume, install or delete anything.
 
 ## How it works
 

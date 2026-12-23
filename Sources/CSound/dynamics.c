@@ -212,7 +212,9 @@ void cs_limiter_process(CSLimiter *l, bool enabled, CSFrame *buffer, int n) {
       }
     } else l->unity = 0;
     if (gain < lowest) lowest = gain;
-    buffer[i] = l->delay[(l->write - l->latency) & l->delayMask] * gain;
+    CSFrame y = l->delay[(l->write - l->latency) & l->delayMask] * gain;
+    // The gain already keeps peaks below the ceiling; this only matters for signals so absurd that rounding fails.
+    buffer[i] = enabled ? simd_clamp(y, cs_frame(-l->ceiling), cs_frame(l->ceiling)) : y;
   }
   l->lowestGain = lowest;
 }
