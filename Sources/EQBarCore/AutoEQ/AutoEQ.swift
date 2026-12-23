@@ -6,8 +6,13 @@ public struct ParametricProfile: Codable, Equatable {
   public var bands: [EQBand]
 
   public init(preampDB: Double, bands: [EQBand]) {
-    self.preampDB = preampDB
+    self.preampDB = preampDB.within(Limits.preamp, or: 0)
     self.bands = bands
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(preampDB: c.value(.preampDB, 0), bands: c.list(.bands))
   }
 }
 
@@ -26,7 +31,7 @@ public enum ParametricEQParser {
       guard let head = tokens.first?.lowercased() else { continue }
 
       if head.hasPrefix("preamp") {
-        if let value = tokens.dropFirst().compactMap(Double.init).first { preamp = value }
+        if let value = tokens.dropFirst().compactMap(Double.init).first, value.isFinite { preamp = value }
         continue
       }
       if head.hasPrefix("channel") {
@@ -56,7 +61,7 @@ public enum ParametricEQParser {
         guard let i = tokens.firstIndex(where: { $0.caseInsensitiveCompare(key) == .orderedSame }), i + 1 < tokens.count else {
           return nil
         }
-        return Double(tokens[i + 1])
+        return Double(tokens[i + 1]).flatMap { $0.isFinite ? $0 : nil }
       }
       guard let frequency = number(after: "Fc") else { continue }
       let gain = number(after: "Gain") ?? 0

@@ -52,7 +52,7 @@ CSRoomConfig cs_room_design(double sampleRate, CSRoomShape shape);
 // MARK: Parameters
 
 enum { CS_EQ = 0, CS_BASS, CS_CORRECTION, CS_VOICE, CS_BANKS };
-enum { CS_BANK_SECTIONS = 64 };
+enum { CS_BANK_SECTIONS = 72 };                     // 64 bands plus the few a bank adds itself
 
 typedef struct {
   double headroom;                 // linear gain before the tone filters
@@ -95,6 +95,8 @@ void cs_chain_free(CSChain *chain);                   // setup
 void cs_chain_reset(CSChain *chain);
 /// Delay the limiter's look-ahead adds, in frames.
 int cs_chain_latency(const CSChain *chain);
+/// Tone filters running at the moment; ones that do nothing are skipped.
+int cs_chain_filters(const CSChain *chain);
 /// `buffer` is processed in place; `dry` is the same audio before plugins and impulse response.
 void cs_chain_process(CSChain *chain, const CSParams *params, CSFrame *buffer, const CSFrame *dry, int frames);
 CSMeters cs_chain_meters(const CSChain *chain);
@@ -132,6 +134,7 @@ typedef struct {
 
 CSOutput *cs_output_create(double sampleRate, double maxDelaySeconds);   // setup
 void cs_output_free(CSOutput *output);                                   // setup
+void cs_output_reset(CSOutput *output);
 /// Writes the finished audio to a device. `right` may be NULL for one-channel devices.
 void cs_output_write(CSOutput *output, const CSOutputParams *params, const CSFrame *input,
                      float *left, int leftStride, float *right, int rightStride, int frames);

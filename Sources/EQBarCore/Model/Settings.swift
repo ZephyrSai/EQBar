@@ -67,10 +67,12 @@ public struct DeviceSetting: Codable, Equatable {
   public var delay = 0.0
   /// Level when it plays along with the main output, in dB.
   public var trim = 0.0
+  /// The last volume EQBar played it at, 0–1, for outputs without a volume of their own.
+  public var volume: Double?
 
   public init(name: String = "") { self.name = name }
 
-  public var isDefault: Bool { !autoSwitch && profileID == nil && delay == 0 && trim == 0 }
+  public var isDefault: Bool { !autoSwitch && profileID == nil && delay == 0 && trim == 0 && volume == nil }
 }
 
 public enum MenuBarStyle: String, Codable, CaseIterable {
@@ -138,12 +140,16 @@ public struct AppSettings: Codable, Equatable {
   public var enabled = true
   /// 0–2; above 1 is boost (up to +12 dB).
   public var volume = 1.0
+  /// The output `volume` was set for.
+  public var volumeOutput = ""
   public var balance = 0.0
   public var muted = false
   public var swapChannels = false
   public var limiter = true
 
   public var sound = SoundSettings()
+  /// A sound made by hand that a profile or preset replaced before it was saved.
+  public var previousSound: SoundSettings?
   public var profiles: [SoundProfile] = []
   public var activeProfile: UUID?
   public var userPresets: [EQPreset] = []
@@ -179,6 +185,24 @@ extension KeyedDecodingContainer {
   func value<T: Decodable>(_ key: Key, _ fallback: @autoclosure () -> T) -> T {
     ((try? decodeIfPresent(T.self, forKey: key)) ?? nil) ?? fallback()
   }
+
+  /// A list without the entries that can't be read, instead of no list at all.
+  func list<T: Decodable>(_ key: Key) -> [T] { value(key, [Readable<T>]()).compactMap(\.value) }
+  func dictionary<T: Decodable>(_ key: Key) -> [String: T] { value(key, [String: Readable<T>]()).compactMapValues(\.value) }
+}
+
+private struct Readable<T: Decodable>: Decodable {
+  let value: T?
+  init(from decoder: Decoder) throws {
+    value = try? T(from: decoder)
+    if value == nil { (decoder.userInfo[Losses.key] as? Losses)?.count += 1 }
+  }
+}
+
+/// Counts what couldn't be read, so the file can be kept before it's saved over.
+private final class Losses {
+  static let key = CodingUserInfoKey(rawValue: "eqbar.losses")!
+  var count = 0
 }
 
 extension AppSettings {
@@ -186,24 +210,26 @@ extension AppSettings {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     let d = AppSettings()
     enabled = c.value(.enabled, d.enabled)
-    volume = c.value(.volume, d.volume)
-    balance = c.value(.balance, d.balance)
+    volume = c.value(.volume, d.volume).within(0...2, or: 1)
+    volumeOutput = c.value(.volumeOutput, d.volumeOutput)
+    balance = c.value(.balance, d.balance).within(-1...1, or: 0)
     muted = c.value(.muted, d.muted)
     swapChannels = c.value(.swapChannels, d.swapChannels)
     limiter = c.value(.limiter, d.limiter)
     sound = c.value(.sound, d.sound)
-    profiles = c.value(.profiles, d.profiles)
+    previousSound = c.value(.previousSound, nil)
+    profiles = c.list(.profiles)
     activeProfile = c.value(.activeProfile, d.activeProfile)
-    userPresets = c.value(.userPresets, d.userPresets)
-    plugins = c.value(.plugins, d.plugins)
-    apps = c.value(.apps, d.apps)
-    duckingDepth = c.value(.duckingDepth, d.duckingDepth)
-    devices = c.value(.devices, d.devices)
-    alsoPlayOn = c.value(.alsoPlayOn, d.alsoPlayOn)
+    userPresets = c.list(.userPresets)
+    plugins = c.list(.plugins)
+    apps = c.dictionary(.apps)
+    duckingDepth = c.value(.duckingDepth, d.duckingDepth).within(0...60, or: d.duckingDepth)
+    devices = c.dictionary(.devices)
+    alsoPlayOn = c.list(.alsoPlayOn)
     keepAwake = c.value(.keepAwake, d.keepAwake)
     recordingFormat = c.value(.recordingFormat, d.recordingFormat)
     menuBarStyle = c.value(.menuBarStyle, d.menuBarStyle)
-    shortcuts = c.value(.shortcuts, d.shortcuts)
+    shortcuts = c.dictionary(.shortcuts)
     showSpectrum = c.value(.showSpectrum, d.showSpectrum)
     volumeKeys = c.value(.volumeKeys, d.volumeKeys)
     accessibilityPrompted = c.value(.accessibilityPrompted, d.accessibilityPrompted)
@@ -258,7 +284,7 @@ private struct LegacySettings: Decodable {
     crossfeed = c.value(.crossfeed, "off")
     stereoWidth = c.value(.stereoWidth, 1)
     spatial = c.value(.spatial, Spatial())
-    appVolumes = c.value(.appVolumes, [:])
+    appVolumes = c.dictionary(.appVolumes)
   }
 }
 
@@ -266,10 +292,9 @@ extension AppSetting {
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self), d = AppSetting()
     name = c.value(.name, d.name)
-    volume = c.value(.volume, d.volume)
+    volume = c.value(.volume, d.volume).within(0...1.5, or: 1)
     muted = c.value(.muted, d.muted)
-    eq = c.value(.eq, d.eq)
-    if eq.count != GraphicEQ.frequencies.count { eq = [] }
+    eq = GraphicEQ.sliders(c.value(.eq, nil), count: GraphicEQ.frequencies.count) ?? []
     outputUID = c.value(.outputUID, d.outputUID)
     priority = c.value(.priority, d.priority)
     ignored = c.value(.ignored, d.ignored)
@@ -282,8 +307,9 @@ extension DeviceSetting {
     name = c.value(.name, d.name)
     autoSwitch = c.value(.autoSwitch, d.autoSwitch)
     profileID = c.value(.profileID, d.profileID)
-    delay = c.value(.delay, d.delay)
-    trim = c.value(.trim, d.trim)
+    delay = c.value(.delay, d.delay).within(0...500, or: 0)
+    trim = c.value(.trim, d.trim).within(-60...12, or: 0)
+    volume = c.value(.volume, nil as Double?).map { $0.within(0...1, or: 1) }
   }
 }
 
@@ -302,8 +328,15 @@ public final class SettingsStore {
     if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["sound"] == nil {
       keep(data, as: "settings-1.0.json")       // before the first 2.0 save replaces it
     }
+    let losses = Losses(), decoder = JSONDecoder()
+    decoder.userInfo[Losses.key] = losses
     do {
-      return try JSONDecoder().decode(AppSettings.self, from: data)
+      let settings = try decoder.decode(AppSettings.self, from: data)
+      if losses.count > 0 {
+        NSLog("EQBar: \(losses.count) entries in the settings file couldn't be read")
+        keep(data, as: "settings-partly-read.json", replacing: true)
+      }
+      return settings
     } catch {
       NSLog("EQBar: settings file is damaged, starting fresh: \(error)")
       keep(data, as: "settings-damaged.json")
@@ -311,9 +344,9 @@ public final class SettingsStore {
     }
   }
 
-  private func keep(_ data: Data, as name: String) {
+  private func keep(_ data: Data, as name: String, replacing: Bool = false) {
     let copy = url.deletingLastPathComponent().appendingPathComponent(name)
-    if !FileManager.default.fileExists(atPath: copy.path) { try? data.write(to: copy, options: .atomic) }
+    if replacing || !FileManager.default.fileExists(atPath: copy.path) { try? data.write(to: copy, options: .atomic) }
   }
 
   public func save(_ settings: AppSettings) {

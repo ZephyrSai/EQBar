@@ -24,6 +24,7 @@ typedef struct { double value, target; } CSGlide;
 /// Per-sample step for the next `n` samples; the caller adds it n times.
 static inline double cs_glide(CSGlide *g, double target, double samplesPerTau, int n, double *start) {
   g->target = target;
+  if (!isfinite(g->value)) g->value = target;        // never stay stuck on a bad number
   *start = g->value;
   if (g->value == target) return 0;
   double end = target + (g->value - target) * exp(-n / samplesPerTau);

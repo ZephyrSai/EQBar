@@ -40,6 +40,7 @@ void cs_cascade_reset(CSCascade *c) {
 void cs_cascade_set(CSCascade *c, const CSSection *target, int count, int rampFrames) {
   count = cs_min(count, c->capacity);
   CSSection off = identity();
+  while (count > 0 && same(&target[count - 1], &off)) count--;      // filters at the end that do nothing
   bool changed = count > c->active;
   for (int i = 0; i < c->active && !changed; i++) changed = !same(&c->target[i], i < count ? &target[i] : &off);
   if (!changed) return;

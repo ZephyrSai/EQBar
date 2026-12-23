@@ -2,17 +2,17 @@ import Foundation
 
 /// What `eqbar://` links can do, for Shortcuts, Raycast, Stream Deck and scripts.
 ///
-///   eqbar://on   off   toggle   compare   mute   unmute   mic/mute   mic/unmute   mic/toggle
-///   eqbar://volume?set=60          percent, up to 200
+///   eqbar://on   off   toggle   compare   mute   unmute   mic/mute
+///   eqbar://volume?set=60          percent, up to 100
 ///   eqbar://profile?name=Evening   eqbar://profile/next
 ///   eqbar://preset?name=Rock       eqbar://output?name=AirPods     eqbar://output/next
 ///   eqbar://sleep?minutes=45       (0 cancels)
 ///
-/// Links can come from anywhere, web pages included, so none of them can record, install or delete anything.
+/// Links can come from anywhere, web pages included, so none of them can record, switch a microphone on,
+/// boost the volume, install or delete anything. A sound they replace can be brought back from the profile menu.
 public enum Command: Equatable {
-  case on, off, toggle, compare, nextProfile, nextOutput
+  case on, off, toggle, compare, nextProfile, nextOutput, muteMicrophone
   case mute(Bool)
-  case microphone(Bool?)
   case volume(Double)
   case profile(String), preset(String), output(String)
   case sleep(Double)
@@ -30,14 +30,12 @@ public enum Command: Equatable {
     case ["compare"]: self = .compare
     case ["mute"]: self = .mute(true)
     case ["unmute"]: self = .mute(false)
-    case ["mic", "mute"]: self = .microphone(true)
-    case ["mic", "unmute"]: self = .microphone(false)
-    case ["mic", "toggle"]: self = .microphone(nil)
+    case ["mic", "mute"]: self = .muteMicrophone
     case ["profile", "next"]: self = .nextProfile
     case ["output", "next"]: self = .nextOutput
     case ["volume"]:
       guard let percent = value("set").flatMap(Double.init), percent.isFinite else { return nil }
-      self = .volume(min(200, max(0, percent)) / 100)
+      self = .volume(min(100, max(0, percent)) / 100)
     case ["sleep"]:
       guard let minutes = value("minutes").flatMap(Double.init), minutes.isFinite else { return nil }
       self = .sleep(min(720, max(0, minutes)))
@@ -68,7 +66,7 @@ extension EQBarController {
     case .nextProfile: nextProfile()
     case .nextOutput: nextOutput()
     case .mute(let muted): setMuted(muted)
-    case .microphone(let muted): setMicrophoneMuted(muted ?? !microphoneMuted)
+    case .muteMicrophone: setMicrophoneMuted(true)
     case .volume(let volume): setVolume(volume)
     case .sleep(let minutes): minutes > 0 ? startSleep(minutes: minutes) : wake()
     case .profile(let name):

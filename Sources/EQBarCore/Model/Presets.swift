@@ -26,6 +26,20 @@ public struct EQPreset: Codable, Equatable, Identifiable {
   }
 }
 
+extension EQPreset {
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(String.self, forKey: .id)
+    name = try c.decode(String.self, forKey: .name)
+    mode = try c.decode(EQMode.self, forKey: .mode)
+    basic = c.value(.basic, nil)
+    graphic = GraphicEQ.sliders(c.value(.graphic, nil), count: GraphicEQ.frequencies.count)
+    fine = GraphicEQ.sliders(c.value(.fine, nil), count: GraphicEQ.fineFrequencies.count)
+    expert = c.contains(.expert) ? Array(c.list(.expert).prefix(Limits.bands)) : nil
+    preampDB = c.value(.preampDB, nil as Double?).map { $0.within(Limits.preamp, or: 0) }
+  }
+}
+
 public enum BuiltInPresets {
   private static func graphic(_ name: String, _ gains: [Double]) -> EQPreset {
     let id = "builtin." + name.lowercased().replacingOccurrences(of: " ", with: "-")

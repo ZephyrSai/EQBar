@@ -125,6 +125,77 @@ private func level(_ x: [Float]) -> Float { Float(rms(x.map(Double.init))) }
     #expect(amplitude(of: 1000, in: channel(out, 0)) < 1e-6)
   }
 
+  @Test func aBadSampleFromOneAppHurtsNobody() {
+    let context = makeContext(taps: 2), a = sine(400, frames: 4800, amplitude: 0.3), b = sine(1000, frames: 4800, amplitude: 0.3)
+    context.mailbox.publish(ParamSnapshot(strips: [.init(), .init(eq: [EQBand(type: .peak, frequency: 1000, gain: 6, q: 1)])]))
+    for bad in [Float.nan, .infinity, 1e30] {
+      var broken = interleaved(b)
+      broken[200] = bad
+      _ = render(context, inputs: [interleaved(a), broken], frames: 4800)
+      var out: [Float] = []
+      for _ in 0..<4 { out = render(context, inputs: [interleaved(a), interleaved(b)], frames: 4800)[0] }
+      #expect(abs(amplitude(of: 400, in: channel(out, 0)) - 0.3) < 0.001)
+      #expect(abs(amplitude(of: 1000, in: channel(out, 0)) - 0.6) < 0.01)
+    }
+  }
+
+  @Test func badNumbersInTheSettingsDontStick() {
+    let context = makeContext(), x = interleaved(sine(400, frames: 4800, amplitude: 0.3))
+    let bad = cs_params_create()!
+    bad.pointee.headroom = .nan
+    bad.pointee.boost = .infinity
+    bad.pointee.width = .nan
+    bad.pointee.warmth = .nan
+    bad.pointee.roomMix = .nan
+    bad.pointee.room = true
+    bad.pointee.autoLevel = true
+    bad.pointee.autoLevelTarget = .nan
+    cs_params_add(bad, Int32(CS_EQ), [.nan, 0, 0, 0, 0], [1e200, 0, 0, 0, 0])
+    context.mailbox.publish(ParamSnapshot(params: bad))
+    for _ in 0..<4 { #expect(render(context, inputs: [x], frames: 4800)[0].allSatisfy { $0.isFinite }) }
+    context.mailbox.publish(ParamSnapshot())
+    var out: [Float] = []
+    for _ in 0..<20 { out = render(context, inputs: [x], frames: 4800)[0] }
+    #expect(abs(amplitude(of: 400, in: channel(out, 0)) - 0.3) < 0.001)
+  }
+
+  @Test func theLipSyncDelayKeepsTheWholeSound() {
+    let context = makeContext(), silence = [Float](repeating: 0, count: 9600)
+    context.mailbox.publish(ParamSnapshot(outputs: [.init(delay: 24_000)], silenceFrames: 4800))
+    for _ in 0..<4 { _ = render(context, inputs: [silence], frames: 4800) }
+    var energy = 0.0
+    for _ in 0..<5 { energy += channel(render(context, inputs: [interleaved(sine(400, frames: 4800, amplitude: 0.3))], frames: 4800)[0], 0).reduce(0) { $0 + $1 * $1 } }
+    for _ in 0..<20 { energy += channel(render(context, inputs: [silence], frames: 4800)[0], 0).reduce(0) { $0 + $1 * $1 } }
+    #expect(abs(energy / (5 * 4800 * 0.045) - 1) < 0.01)
+  }
+
+  @Test func switchingTheDelayOnNeverPlaysOldSound() {
+    let context = makeContext(), silence = [Float](repeating: 0, count: 9600), x = interleaved(sine(400, frames: 4800, amplitude: 0.3))
+    func publish(_ delay: Int) { context.mailbox.publish(ParamSnapshot(outputs: [.init(delay: delay)], silenceFrames: 1_000_000)) }
+    publish(9600)
+    for _ in 0..<10 { _ = render(context, inputs: [x], frames: 4800) }
+    publish(0)
+    for _ in 0..<10 { _ = render(context, inputs: [silence], frames: 4800) }
+    publish(24_000)
+    for _ in 0..<10 { #expect(render(context, inputs: [silence], frames: 4800)[0].allSatisfy { abs($0) < 1e-6 }) }
+  }
+
+  @Test func flatBandsStopCostingAnything() {
+    func filters(_ gains: [Double]) -> Int32 {
+      let chain = cs_chain_create(rate)!, params = cs_params_create()!, frames = 48_000
+      let buffer = UnsafeMutablePointer<CSFrame>.allocate(capacity: frames), dry = UnsafeMutablePointer<CSFrame>.allocate(capacity: frames)
+      defer { cs_chain_free(chain); cs_params_free(params); buffer.deallocate(); dry.deallocate() }
+      buffer.initialize(repeating: CSFrame(0.1, 0.1), count: frames)
+      dry.initialize(repeating: CSFrame(0.1, 0.1), count: frames)
+      for gain in gains { let c = SoundDesign.coefficients(EQBand(gain: gain), rate); cs_params_add(params, Int32(CS_EQ), c, c) }
+      cs_chain_process(chain, params, buffer, dry, Int32(frames))
+      return cs_chain_filters(chain)
+    }
+    #expect(filters([3, 0, 0]) == 1)
+    #expect(filters([0, 0, 0]) == 0)
+    #expect(filters([0, 0, 3]) == 3)
+  }
+
   @Test func appsHaveTheirOwnEqualizer() {
     let context = makeContext(taps: 2), x = interleaved(sine(1000, frames: 4800, amplitude: 0.2))
     context.mailbox.publish(ParamSnapshot(strips: [.init(gain: 0), .init(eq: [EQBand(type: .peak, frequency: 1000, gain: -12, q: 1)])]))

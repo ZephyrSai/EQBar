@@ -27,9 +27,8 @@ public enum EQImport {
   }
 
   private static func number(_ value: Any?) -> Double? {
-    if let n = value as? NSNumber { return n.doubleValue }
-    if let s = value as? String { return Double(s) }
-    return nil
+    let number = (value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init)
+    return number.flatMap { $0.isFinite ? $0 : nil }
   }
 
   /// `{"name": "Rock", "gains": {"global": 0, "bands": [10 values]}}`
@@ -40,8 +39,8 @@ public enum EQImport {
     let values = bands.compactMap(number)
     guard values.count == GraphicEQ.frequencies.count else { return nil }
     let global = number(gains["global"]) ?? 0
-    return EQPreset(name: name, mode: .advanced, graphic: values.map { max(-24, min(24, $0)) },
-                    preampDB: global == 0 ? nil : global)
+    return EQPreset(name: name, mode: .advanced, graphic: GraphicEQ.sliders(values, count: values.count),
+                    preampDB: global == 0 ? nil : global.within(Limits.preamp, or: 0))
   }
 
   private static func genericProfile(_ object: [String: Any]) -> ParametricProfile? {

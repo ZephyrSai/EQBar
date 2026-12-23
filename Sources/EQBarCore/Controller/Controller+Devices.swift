@@ -79,31 +79,20 @@ extension EQBarController {
   public var microphoneName: String? { demo != nil ? "MacBook Pro Microphone" : Devices.defaultInput().flatMap(Devices.name) }
   public var microphoneLevel: Double? { Devices.defaultInput().flatMap(Devices.inputLevel) }
 
-  public var microphoneMuted: Bool {
-    guard let id = Devices.defaultInput() else { return false }
-    return Devices.isInputMuted(id) ?? (savedInputLevel != nil)
-  }
+  private var microphoneUID: String? { Devices.defaultInput().flatMap(Devices.uid) }
+
+  public var microphoneMuted: Bool { microphoneUID.map(microphone.isMuted) ?? false }
 
   public func setMicrophoneLevel(_ level: Double) {
-    guard let id = Devices.defaultInput() else { return }
-    savedInputLevel = nil
-    Devices.setInputLevel(id, level)
+    guard let uid = microphoneUID else { return }
+    microphone.setLevel(level, on: uid)
     notify()
   }
 
   /// Uses the microphone's own mute, or its level when it has none.
   public func setMicrophoneMuted(_ muted: Bool) {
-    guard let id = Devices.defaultInput() else { return }
-    if Devices.isInputMuted(id) != nil {
-      Devices.setInputMuted(id, muted)
-    } else if muted {
-      guard savedInputLevel == nil, let level = Devices.inputLevel(id) else { return }
-      savedInputLevel = level
-      Devices.setInputLevel(id, 0)
-    } else if let level = savedInputLevel {
-      Devices.setInputLevel(id, level)
-      savedInputLevel = nil
-    }
+    guard let uid = microphoneUID else { return }
+    microphone.set(muted, on: uid)
     notify()
   }
 

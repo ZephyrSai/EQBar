@@ -69,7 +69,7 @@ public final class EQBarController {
   var impulseKey = ""
   var sleepTimer: Timer?
   var sleepGain = 1.0
-  var savedInputLevel: Double?
+  let microphone = MicrophoneMute()
   var knownDevices: Set<String> = []
   private var buildToken = 0
   private var rebuildWork: DispatchWorkItem?
@@ -77,7 +77,7 @@ public final class EQBarController {
   private var defaultDeviceListener: PropertyListener?
   private var deviceListListener: PropertyListener?
   private var rateListeners: [PropertyListener] = []
-  private let rateMatcher = RateMatcher()          // engine queue only
+  private let rateMatcher: RateMatcher             // engine queue only
   private var processListener: PropertyListener?
   private var hardwareVolumeListener: PropertyListener?
   private var hardwareMuteListener: PropertyListener?
@@ -90,6 +90,7 @@ public final class EQBarController {
   public init(store: SettingsStore = SettingsStore()) {
     self.store = store
     settings = store.load()
+    rateMatcher = RateMatcher(file: store.url.deletingLastPathComponent().appendingPathComponent("borrowed-rates.json"))
   }
 
   // MARK: - Lifecycle
@@ -105,12 +106,18 @@ public final class EQBarController {
     }
     wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+        if self?.asleep == true { self?.wake() }
         self?.scheduleRebuild(after: 1.5, force: true)
       }
     refreshDevice()
     loadPlugins()
     updateProcessListener()
-    if settings.enabled { startWithPermission(force: true) } else { status = .off }
+    if settings.enabled {
+      startWithPermission(force: true)
+    } else {
+      status = .off
+      engineQueue.async { [rateMatcher] in rateMatcher.giveBack() }        // left over from a crash
+    }
   }
 
   /// Synchronous teardown for app termination.
@@ -118,7 +125,7 @@ public final class EQBarController {
     rebuildWork?.cancel()
     saveWork?.cancel()
     stopRecording()
-    if savedInputLevel != nil { setMicrophoneMuted(false) }
+    microphone.restoreLevels()
     if started {
       capturePluginStates()
       saveWork?.cancel()
@@ -131,10 +138,10 @@ public final class EQBarController {
   public func setEnabled(_ enabled: Bool) {
     guard settings.enabled != enabled else { return }
     settings.enabled = enabled
+    wake()                                             // switching EQBar off and on always brings the sound back
     if !enabled {
       if settings.volume > 1 { settings.volume = 1 }   // boost can't apply while off
       comparing = false
-      cancelSleep()
       stopRecording()
     }
     scheduleSave()
@@ -148,6 +155,7 @@ public final class EQBarController {
   }
 
   private func startWithPermission(force: Bool) {
+    guard started else { return }
     switch CapturePermission.status {
     case .authorized:
       rebuildNow(force: force)
@@ -158,7 +166,7 @@ public final class EQBarController {
       status = .starting
       let asked = CapturePermission.request { [weak self] granted in
         DispatchQueue.main.async {
-          guard let self else { return }
+          guard let self, self.settings.enabled else { return }       // switched off while macOS was asking
           if granted {
             self.rebuildNow(force: true)
           } else {
@@ -215,20 +223,40 @@ public final class EQBarController {
       hardwareMuteListener = nil
       if let id = outputDeviceID {
         if outputHasHardwareVolume {
-          hardwareVolumeListener = PropertyListener(id, Devices.mainVolumeAddress) { [weak self] in self?.syncFromHardware() }
+          hardwareVolumeListener = PropertyListener(id, Devices.mainVolumeAddress) { [weak self] in self?.hardwareChanged() }
         }
         if outputHasHardwareMute {
-          hardwareMuteListener = PropertyListener(id, Devices.muteAddress) { [weak self] in self?.syncFromHardware() }
+          hardwareMuteListener = PropertyListener(id, Devices.muteAddress) { [weak self] in self?.hardwareChanged() }
         }
       }
     }
     if !previous.isEmpty, !outputDeviceUID.isEmpty, previous != outputDeviceUID { outputChanged() }
+    volumeFollowsOutput()
     syncFromHardware()
+  }
+
+  /// A volume belongs to the output it was set for: 80% on earbuds would be a shock on the TV. Boost stays
+  /// behind too. Outputs with a volume of their own report it themselves.
+  func volumeFollowsOutput() {
+    guard !outputDeviceUID.isEmpty, settings.volumeOutput != outputDeviceUID else { return }
+    if !settings.volumeOutput.isEmpty {
+      let remembered = outputHasHardwareVolume ? nil : settings.devices[outputDeviceUID]?.volume
+      settings.volume = min(1, remembered ?? settings.volume)
+    }
+    settings.volumeOutput = outputDeviceUID
+    rememberVolume(in: &settings)
+    scheduleSave()
+  }
+
+  private func rememberVolume(in s: inout AppSettings) {
+    guard demo == nil, !outputHasHardwareVolume, !outputDeviceUID.isEmpty else { return }
+    s.devices[outputDeviceUID, default: DeviceSetting(name: outputDeviceName)].volume = min(1, s.volume)
   }
 
   /// Loads the sound profile that belongs to a newly selected output.
   private func outputChanged() {
     if let id = settings.devices[outputDeviceUID]?.profileID, let profile = settings.profiles.first(where: { $0.id == id }) {
+      keepUnsavedSound(in: &settings)
       settings.sound = profile.sound
       settings.activeProfile = id
       scheduleSave()
@@ -237,8 +265,9 @@ public final class EQBarController {
 
   /// Mirrors the device's volume and mute into EQBar's single volume control.
   /// Boost (above 100%) survives as long as the device stays at its maximum.
-  private func syncFromHardware() {
-    guard let id = outputDeviceID else { return }
+  @discardableResult
+  private func syncFromHardware() -> Bool {
+    guard let id = outputDeviceID else { return false }
     var changed = false
     if outputHasHardwareVolume, let hardware = Devices.hardwareVolume(id) {
       let boosting = settings.volume > 1 && hardware >= 0.999
@@ -259,6 +288,12 @@ public final class EQBarController {
       scheduleSave()
       notify()
     }
+    return changed
+  }
+
+  /// Someone used the volume keys, Control Center or the device itself: they want to hear something.
+  private func hardwareChanged() {
+    if syncFromHardware(), asleep, !settings.muted, settings.volume > 0 { wake() }
   }
 
   @discardableResult
@@ -274,7 +309,8 @@ public final class EQBarController {
     rebuildWork?.cancel()
     buildToken += 1
     let old = detachAll()
-    if !old.isEmpty { engineQueue.async { [rateMatcher] in old.forEach { $0.stop() }; rateMatcher.giveBack() } }
+    // Always give the rates back: an engine that's still being built has already changed them.
+    engineQueue.async { [rateMatcher] in old.forEach { $0.stop() }; rateMatcher.giveBack() }
   }
 
   /// The engines that should be running: the main one first.
@@ -320,10 +356,12 @@ public final class EQBarController {
     let routedSpecs = Dictionary(uniqueKeysWithValues: specs.dropFirst().map { ($0.deviceUID, $0) })
     for (uid, route) in routes where force || route.spec != routedSpecs[uid] { stale.append(route); routes[uid] = nil }
     missing += routedSpecs.values.filter { routes[$0.deviceUID] == nil }
+    let playing = mainSpec.alsoPlayOn.isEmpty ? [] : Set([mainSpec.deviceUID] + mainSpec.alsoPlayOn)
     guard !stale.isEmpty || !missing.isEmpty else {
       publish()
-      status = .running
+      if status != .starting { status = .running }       // or its start reports by itself in a moment
       notify()
+      engineQueue.async { [rateMatcher] in rateMatcher.giveBack(except: playing) }      // a device may have come back
       return
     }
     buildToken += 1
@@ -331,10 +369,9 @@ public final class EQBarController {
     if engine == nil { status = .starting }
     notify()
     // Core Audio setup takes a few tens of milliseconds; keep it off the main thread.
-    let playing = Set([mainSpec.deviceUID] + mainSpec.alsoPlayOn)
     engineQueue.async { [weak self, rateMatcher] in
       stale.forEach { $0.stop() }
-      rateMatcher.giveBack(except: mainSpec.alsoPlayOn.isEmpty ? [] : playing)
+      rateMatcher.giveBack(except: playing)
       let results = missing.map { spec in
         (spec, Result { try TapEngine(spec: spec, joining: rateMatcher.match(main: spec.deviceUID, extras: spec.alsoPlayOn)) })
       }
@@ -368,11 +405,11 @@ public final class EQBarController {
         routes[spec.deviceUID] = engine
       }
       publish()                                          // the right sound from the very first sample
-      let token = buildToken
       engineQueue.async { [weak self] in
         let outcome = Result { try engine.start() }
         DispatchQueue.main.async {
-          guard let self, token == self.buildToken else { return }
+          // Another route may have been rebuilt meanwhile; what counts is whether this engine is still in use.
+          guard let self, (isMain ? self.engine : self.routes[spec.deviceUID]) === engine else { return }
           switch outcome {
           case .success: if isMain { self.status = .running }
           case .failure(let error):
@@ -420,15 +457,17 @@ public final class EQBarController {
       Devices.setHardwareVolume(id, Float(min(volume, 1)))
       if volume > 0 && outputHasHardwareMute && settings.muted { Devices.setHardwareMute(id, false) }
     }
-    wake()
+    if asleep { wake() }
     update { s in
       s.volume = volume
       if volume > 0 { s.muted = false }
+      rememberVolume(in: &s)
     }
   }
 
   public func setMuted(_ muted: Bool) {
     if demo == nil, outputHasHardwareMute, let id = outputDeviceID { Devices.setHardwareMute(id, muted) }
+    if asleep, !muted { wake() }
     update { $0.muted = muted }
   }
 

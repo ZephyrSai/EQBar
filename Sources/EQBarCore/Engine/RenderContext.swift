@@ -112,6 +112,7 @@ public final class RenderContext {
 
   func forgetTheLastSound() {
     cs_chain_reset(chain)
+    for i in outputs.indices { cs_output_reset(writers[i]) }
     held?._withUnsafeGuaranteedRef { if let impulse = $0.impulse { cs_convolver_reset(impulse.convolver) } }
   }
 

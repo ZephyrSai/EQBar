@@ -18,6 +18,20 @@ public enum FilterType: String, Codable, CaseIterable {
   public var usesGain: Bool { self == .peak || self == .lowShelf || self == .highShelf }
 }
 
+extension Double {
+  /// This number brought into `range`; `fallback` when it isn't a number at all.
+  func within(_ range: ClosedRange<Double>, or fallback: Double) -> Double {
+    isFinite ? Swift.min(range.upperBound, Swift.max(range.lowerBound, self)) : fallback
+  }
+}
+
+/// What files may ask for. Beyond these, a typo or a damaged file could play at full blast or silence everything.
+enum Limits {
+  static let gain = -30.0...30.0, q = 0.05...100.0, frequency = 5.0...100_000.0
+  static let preamp = -40.0...12.0, slider = -24.0...24.0
+  static let bands = 64
+}
+
 /// Which ear a band works on.
 public enum BandChannel: String, Codable, CaseIterable {
   case both, left, right
@@ -37,9 +51,9 @@ public struct EQBand: Codable, Equatable, Identifiable {
   public init(type: FilterType = .peak, frequency: Double = 1000, gain: Double = 0, q: Double = 1.0,
               enabled: Bool = true, channel: BandChannel = .both) {
     self.type = type
-    self.frequency = frequency
-    self.gain = gain
-    self.q = q
+    self.frequency = frequency.within(Limits.frequency, or: 1000)
+    self.gain = gain.within(Limits.gain, or: 0)
+    self.q = q.within(Limits.q, or: 0.71)
     self.enabled = enabled
     self.channel = channel
   }
@@ -63,9 +77,9 @@ public struct Biquad: Equatable {
 public extension EQBand {
   /// RBJ "Audio EQ Cookbook" coefficients. Shelf Q follows the same convention as Equalizer APO / AutoEq.
   func biquad(sampleRate: Double) -> Biquad {
-    let f = min(max(frequency, 10), sampleRate * 0.49)
-    let q = max(self.q, 0.05)
-    let a = pow(10, gain / 40)
+    let f = frequency.within(10...sampleRate * 0.49, or: 1000)
+    let q = self.q.within(Limits.q, or: 0.71)
+    let a = pow(10, gain.within(-45...45, or: 0) / 40)          // 30 dB at 150% strength
     let w0 = 2 * Double.pi * f / sampleRate
     let cw = cos(w0), sw = sin(w0)
     let alpha = sw / (2 * q)
@@ -165,6 +179,12 @@ public enum GraphicEQ {
     20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
     2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000]
   public static let fineQ = 4.32
+
+  /// Slider positions from a file, or nil when there aren't as many as there are bands.
+  static func sliders(_ gains: [Double]?, count: Int) -> [Double]? {
+    guard let gains, gains.count == count else { return nil }
+    return gains.map { $0.within(Limits.slider, or: 0) }
+  }
 }
 
 public struct EQSettings: Codable, Equatable {
@@ -214,12 +234,10 @@ extension EQSettings {
     enabled = c.value(.enabled, d.enabled)
     mode = c.value(.mode, d.mode)
     basic = c.value(.basic, d.basic)
-    graphic = c.value(.graphic, d.graphic)
-    if graphic.count != GraphicEQ.frequencies.count { graphic = d.graphic }
-    fine = c.value(.fine, d.fine)
-    if fine.count != GraphicEQ.fineFrequencies.count { fine = d.fine }
-    expert = c.value(.expert, d.expert)
-    preampDB = c.value(.preampDB, d.preampDB)
+    graphic = GraphicEQ.sliders(c.value(.graphic, nil), count: d.graphic.count) ?? d.graphic
+    fine = GraphicEQ.sliders(c.value(.fine, nil), count: d.fine.count) ?? d.fine
+    expert = c.contains(.expert) ? Array(c.list(.expert).prefix(Limits.bands)) : d.expert
+    preampDB = c.value(.preampDB, d.preampDB).within(Limits.preamp, or: 0)
     autoPreamp = c.value(.autoPreamp, d.autoPreamp)
     presetName = c.value(.presetName, d.presetName)
   }
@@ -231,10 +249,18 @@ extension EQBand {
     let d = EQBand()
     id = c.value(.id, UUID())
     type = c.value(.type, d.type)
-    frequency = c.value(.frequency, d.frequency)
-    gain = c.value(.gain, d.gain)
-    q = c.value(.q, d.q)
+    frequency = c.value(.frequency, d.frequency).within(Limits.frequency, or: d.frequency)
+    gain = c.value(.gain, d.gain).within(Limits.gain, or: 0)
+    q = c.value(.q, d.q).within(Limits.q, or: d.q)
     enabled = c.value(.enabled, d.enabled)
     channel = c.value(.channel, d.channel)
+  }
+}
+
+extension BasicGains {
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    func gain(_ key: CodingKeys) -> Double { c.value(key, 0).within(Limits.slider, or: 0) }
+    self.init(bass: gain(.bass), mid: gain(.mid), treble: gain(.treble))
   }
 }

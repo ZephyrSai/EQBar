@@ -164,11 +164,10 @@ import Testing
     #expect(command("eqbar://toggle") == .toggle)
     #expect(command("EQBAR://ON") == .on)
     #expect(command("eqbar://volume?set=60") == .volume(0.6))
-    #expect(command("eqbar://volume?set=900") == .volume(2))
     #expect(command("eqbar://volume?set=nan") == nil)
     #expect(command("eqbar://profile?name=Late%20Night") == .profile("Late Night"))
     #expect(command("eqbar://profile/next") == .nextProfile)
-    #expect(command("eqbar://mic/toggle") == .microphone(nil))
+    #expect(command("eqbar://mic/mute") == .muteMicrophone)
     #expect(command("eqbar://sleep?minutes=45") == .sleep(45))
     #expect(command("eqbar://record") == nil)
     #expect(command("eqbar://recording/start") == nil)
@@ -366,6 +365,33 @@ import Testing
     #expect(b.matcher.match(main: "dac", extras: ["tv"]) == ["tv"])
     b.matcher.giveBack()
     #expect(b.rates == ["dac": 192_000, "tv": 192_000])
+  }
+
+  @Test func aDeviceThatChangesLateStillGoesBack() {
+    var rates = ["dac": 96_000.0, "tv": 44_100.0], late: [String: Double] = [:]
+    let matcher = RateMatcher(read: { rates[$0] ?? 0 }, write: { late[$0] = $1 }, supported: { _ in [44_100...44_100, 96_000...96_000] }, steady: { _ in true })
+    #expect(matcher.match(main: "dac", extras: ["tv"]) == [])      // too slow to join this time
+    rates.merge(late) { $1 }
+    #expect(rates["tv"] == 96_000)
+    matcher.giveBack()
+    #expect(late["tv"] == 44_100)
+  }
+
+  @Test func ratesAreGivenBackAfterACrash() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    var rates = ["dac": 96_000.0, "tv": 44_100.0]
+    func matcher() -> RateMatcher {
+      RateMatcher(read: { rates[$0] ?? 0 }, write: { if rates[$0] != nil { rates[$0] = $1 } }, supported: { _ in [44_100...44_100, 96_000...96_000] },
+                  steady: { _ in true }, file: file)
+    }
+    #expect(matcher().match(main: "dac", extras: ["tv"]) == ["tv"])
+    rates["tv"] = nil                                              // unplugged, and EQBar gone without cleaning up
+    matcher().giveBack()
+    rates["tv"] = 96_000                                           // back again
+    matcher().giveBack()
+    #expect(rates == ["dac": 96_000, "tv": 44_100])
+    #expect(!FileManager.default.fileExists(atPath: file.path))
   }
 
   @Test func aDeviceWithNoSharedRateStaysOut() {

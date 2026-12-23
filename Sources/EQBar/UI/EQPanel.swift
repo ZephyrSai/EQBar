@@ -214,6 +214,7 @@ final class EQPanel: NSStackView, PanelContent {
     }
 
     let add = UI.button("Add Band") { [weak self] in self?.addBand() }
+    add.isEnabled = controller.canAddBand
     let count = UI.label("\(eq.expert.count) band\(eq.expert.count == 1 ? "" : "s"). You can also drag them in the graph.", size: 10)
     modeContainer.addArrangedSubview(UI.row([add, count]))
   }

@@ -348,6 +348,11 @@ final class PopoverViewController: NSViewController, PanelHost {
     }
     menu.addItem(NSMenuItem("Import Profile…") { [weak self] in self?.importProfile() })
     menu.addItem(.separator())
+    let previous = NSMenuItem("Bring Back Previous Sound", enabled: controller.settings.previousSound != nil) { [weak self] in
+      self?.controller.restorePreviousSound()
+    }
+    previous.toolTip = "The last sound a profile or preset replaced before you saved it"
+    menu.addItem(previous)
     menu.addItem(NSMenuItem("Reset to Original Sound") { [weak self] in self?.controller.resetSound() })
     return menu
   }

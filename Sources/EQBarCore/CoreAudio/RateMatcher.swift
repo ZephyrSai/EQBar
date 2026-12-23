@@ -5,8 +5,10 @@ import Foundation
 /// Changes as few devices as possible, remembers how they were and puts them back.
 /// Used from one queue only.
 final class RateMatcher {
-  private struct Loan { var original: Double, set: Double }
-  private var loans: [String: Loan] = [:]
+  private struct Loan: Codable, Equatable { var original: Double, set: Double }
+  /// On disk too, so a crash or a forced quit doesn't leave a device at a borrowed rate.
+  private var loans: [String: Loan] = [:] { didSet { if loans != oldValue { save() } } }
+  private let file: URL?
   private let read: (String) -> Double
   private let write: (String, Double) -> Void
   private let supported: (String) -> [ClosedRange<Double>]
@@ -15,11 +17,23 @@ final class RateMatcher {
   init(read: @escaping (String) -> Double = { Devices.id(uid: $0).map(Devices.nominalSampleRate) ?? 0 },
        write: @escaping (String, Double) -> Void = RateMatcher.setRate,
        supported: @escaping (String) -> [ClosedRange<Double>] = { Devices.id(uid: $0).map(Devices.supportedRates) ?? [] },
-       steady: @escaping (String) -> Bool = { Devices.id(uid: $0).map(Devices.canPlayAlong) ?? false }) {
+       steady: @escaping (String) -> Bool = { Devices.id(uid: $0).map(Devices.canPlayAlong) ?? false }, file: URL? = nil) {
     self.read = read
     self.write = write
     self.supported = supported
     self.steady = steady
+    self.file = file
+    if let file, let data = try? Data(contentsOf: file) { loans = (try? JSONDecoder().decode([String: Loan].self, from: data)) ?? [:] }
+  }
+
+  private func save() {
+    guard let file else { return }
+    if loans.isEmpty {
+      try? FileManager.default.removeItem(at: file)
+    } else {
+      try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try? JSONEncoder().encode(loans).write(to: file, options: .atomic)
+    }
   }
 
   static let rates = [44_100.0, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000, 705_600, 768_000]
@@ -50,8 +64,8 @@ final class RateMatcher {
       if let rate = Self.plan(wish: wish, supported: [mainRates] + joining.map(supported)) {
         for uid in [main] + joining {
           let own = ownRate(uid)
+          loans[uid] = own != rate ? Loan(original: own, set: rate) : nil      // first: the device may take its time
           if read(uid) != rate { write(uid, rate) }
-          if own != rate, read(uid) == rate { loans[uid] = Loan(original: own, set: rate) } else { loans[uid] = nil }
         }
         return joining.filter { read($0) == read(main) }
       }
@@ -63,7 +77,10 @@ final class RateMatcher {
   /// Puts back every device that no longer plays along, unless its rate was changed by someone else since.
   func giveBack(except inUse: Set<String> = []) {
     for (uid, loan) in loans where !inUse.contains(uid) {
-      if read(uid) == loan.set { write(uid, loan.original) }
+      let now = read(uid)
+      if now == 0 { continue }                       // unplugged: its turn comes when it's back
+      // Still at its own rate: the change may be on its way, so ask for the old one again.
+      if now == loan.set || now == loan.original { write(uid, loan.original) }
       loans[uid] = nil
     }
   }

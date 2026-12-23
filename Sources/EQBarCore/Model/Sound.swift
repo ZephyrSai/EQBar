@@ -207,18 +207,18 @@ extension HeadphoneSettings {
     name = c.value(.name, d.name)
     source = c.value(.source, d.source)
     profile = c.value(.profile, d.profile)
-    strength = c.value(.strength, d.strength)
+    strength = c.value(.strength, d.strength).within(0...1.5, or: 1)
   }
 }
 
 extension CustomBass {
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self), d = CustomBass()
-    sub = c.value(.sub, d.sub)
-    punch = c.value(.punch, d.punch)
-    upper = c.value(.upper, d.upper)
-    centre = c.value(.centre, d.centre)
-    subsonic = c.value(.subsonic, d.subsonic)
+    sub = c.value(.sub, d.sub).within(Limits.slider, or: d.sub)
+    punch = c.value(.punch, d.punch).within(Limits.slider, or: d.punch)
+    upper = c.value(.upper, d.upper).within(Limits.slider, or: d.upper)
+    centre = c.value(.centre, d.centre).within(20...300, or: d.centre)
+    subsonic = c.value(.subsonic, d.subsonic).within(5...60, or: d.subsonic)
   }
 }
 
@@ -227,7 +227,7 @@ extension BassSettings {
     let c = try decoder.container(keyedBy: CodingKeys.self), d = BassSettings()
     enabled = c.value(.enabled, d.enabled)
     curve = c.value(.curve, d.curve)
-    strength = c.value(.strength, d.strength)
+    strength = c.value(.strength, d.strength).within(0...1.5, or: d.strength)
     warmth = c.value(.warmth, d.warmth)
     custom = c.value(.custom, d.custom)
   }
@@ -259,9 +259,9 @@ extension LevelSettings {
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self), d = LevelSettings()
     lowVolume = c.value(.lowVolume, d.lowVolume)
-    lowVolumeStrength = c.value(.lowVolumeStrength, d.lowVolumeStrength)
+    lowVolumeStrength = c.value(.lowVolumeStrength, d.lowVolumeStrength).within(0...1, or: d.lowVolumeStrength)
     autoLevel = c.value(.autoLevel, d.autoLevel)
-    target = c.value(.target, d.target)
+    target = c.value(.target, d.target).within(-28 ... -8, or: d.target)
     night = c.value(.night, d.night)
   }
 }

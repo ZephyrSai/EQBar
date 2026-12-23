@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // Equalizer, presets, headphone correction, profiles, impulse responses.
@@ -36,6 +37,7 @@ extension EQBarController {
   }
 
   public func applyPreset(_ preset: EQPreset) {
+    if settings.sound.eq.presetName == "Custom" { update { keepUnsavedSound(in: &$0) } }
     updateSound { s in
       s.eq.mode = preset.mode
       switch preset.mode {
@@ -83,7 +85,7 @@ extension EQBarController {
 
   /// Applies an imported parametric file in Expert mode and keeps it as a preset.
   public func applyParametric(_ profile: ParametricProfile, name: String) {
-    let preset = EQPreset(name: name, mode: .expert, expert: profile.bands, preampDB: profile.preampDB)
+    let preset = EQPreset(name: name, mode: .expert, expert: fitting(profile).bands, preampDB: profile.preampDB)
     update { s in
       s.userPresets.removeAll { $0.name == name && $0.mode == .expert }
       s.userPresets.append(preset)
@@ -101,6 +103,15 @@ extension EQBarController {
     }
   }
 
+  /// There is room for 64 bands; the rest of a longer file is left out, and said so.
+  private func fitting(_ profile: ParametricProfile) -> ParametricProfile {
+    guard profile.bands.count > Limits.bands else { return profile }
+    notice = "This file has \(profile.bands.count) bands. EQBar uses the first \(Limits.bands)."
+    return ParametricProfile(preampDB: profile.preampDB, bands: Array(profile.bands.prefix(Limits.bands)))
+  }
+
+  public var canAddBand: Bool { settings.sound.eq.expert.count < Limits.bands }
+
   public func currentProfile() -> ParametricProfile {
     ParametricProfile(preampDB: effectivePreampDB, bands: settings.sound.eq.bands())
   }
@@ -108,6 +119,7 @@ extension EQBarController {
   // MARK: - Headphone correction
 
   public func applyHeadphone(_ profile: ParametricProfile, name: String, source: String) {
+    let profile = fitting(profile)
     updateSound { s in
       s.headphone.profile = profile
       s.headphone.name = name
@@ -126,8 +138,28 @@ extension EQBarController {
   public func applyProfile(id: UUID) {
     guard let profile = settings.profiles.first(where: { $0.id == id }) else { return }
     update { s in
+      keepUnsavedSound(in: &s)
       s.sound = profile.sound
       s.activeProfile = id
+    }
+    refreshImpulse()
+  }
+
+  /// Called before something replaces the whole sound: keeps it if it exists nowhere else.
+  func keepUnsavedSound(in s: inout AppSettings) {
+    if Self.isUnsaved(s.sound, in: s) { s.previousSound = s.sound }
+  }
+
+  private static func isUnsaved(_ sound: SoundSettings, in s: AppSettings) -> Bool {
+    sound != SoundSettings() && !s.profiles.contains { $0.sound == sound }
+  }
+
+  /// Brings back the last sound a profile or preset replaced before it was saved; again to swap back.
+  public func restorePreviousSound() {
+    guard let previous = settings.previousSound else { return }
+    update { s in
+      s.previousSound = Self.isUnsaved(s.sound, in: s) ? s.sound : nil
+      s.sound = previous
     }
     refreshImpulse()
   }
@@ -170,6 +202,7 @@ extension EQBarController {
   /// Everything back to untouched sound; presets and profiles stay.
   public func resetSound() {
     update { s in
+      keepUnsavedSound(in: &s)
       s.sound = SoundSettings()
       s.activeProfile = nil
     }
@@ -203,13 +236,12 @@ extension EQBarController {
   /// Copies the file next to the settings, so moving or deleting the original doesn't matter.
   public func chooseImpulse(_ url: URL) {
     do {
-      let folder = store.url.deletingLastPathComponent().appendingPathComponent("Impulses", isDirectory: true)
+      // One folder per content: files with the same name can't replace each other in saved profiles.
+      let content = SHA256.hash(data: try Data(contentsOf: url, options: .mappedIfSafe)).prefix(6).map { String(format: "%02x", $0) }.joined()
+      let folder = store.url.deletingLastPathComponent().appendingPathComponent("Impulses/\(content)", isDirectory: true)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       let copy = folder.appendingPathComponent(url.lastPathComponent)
-      if copy.standardizedFileURL != url.standardizedFileURL {
-        try? FileManager.default.removeItem(at: copy)
-        try FileManager.default.copyItem(at: url, to: copy)
-      }
+      if !FileManager.default.fileExists(atPath: copy.path) { try FileManager.default.copyItem(at: url, to: copy) }
       impulseKey = ""
       updateSound { $0.impulse.path = copy.path; $0.impulse.enabled = true }
       refreshImpulse()

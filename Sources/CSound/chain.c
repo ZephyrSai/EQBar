@@ -16,6 +16,11 @@ CSParams *cs_params_create(void) {
 void cs_params_free(CSParams *p) { free(p); }
 
 static CSSection section(const double *l, const double *r) {
+  static const double off[5] = { 1, 0, 0, 0, 0 };
+  for (int i = 0; i < 5; i++) {                          // a filter made of nonsense does nothing instead
+    if (!(fabs(l[i]) < 1e4)) l = off;
+    if (!(fabs(r[i]) < 1e4)) r = off;
+  }
   return (CSSection){ simd_make_double2(l[0], r[0]), simd_make_double2(l[1], r[1]), simd_make_double2(l[2], r[2]),
                       simd_make_double2(l[3], r[3]), simd_make_double2(l[4], r[4]) };
 }
@@ -90,7 +95,18 @@ void cs_chain_reset(CSChain *c) {
   c->inputPeak = c->outputLeft = c->outputRight = c->reduction = 0;
 }
 
+/// Bad numbers got into the chain: start over from silence instead of feeding on them.
+static void recover(CSChain *c, CSFrame *buffer, int n) {
+  cs_clear(buffer, n);
+  cs_chain_reset(c);
+  c->leveler.levelDB = c->leveler.nightDB = c->leveler.nightLevel = 0;
+  c->leveler.gain = 1;
+  CSLoudness *meters[] = { &c->dryLoudness, &c->wetLoudness, &c->leveler.meter };
+  for (int i = 0; i < 3; i++) meters[i]->average = meters[i]->heard = 0;
+}
+
 int cs_chain_latency(const CSChain *c) { return c->limiter.latency; }
+int cs_chain_filters(const CSChain *c) { return c->eq.active + c->bass.active + c->correction.active; }
 
 static void apply_gain(CSGlide *g, double target, double tau, CSFrame *buffer, int n) {
   if (g->value == 1 && target == 1) return;
@@ -146,8 +162,9 @@ static void process_hop(CSChain *c, const CSParams *p, CSFrame *buffer, const CS
   apply_gain(&c->boost, p->boost, c->tau, buffer, n);
   cs_limiter_process(&c->limiter, p->limiter, buffer, n);
 
-  CSFrame peak = cs_frame(0);
-  for (int i = 0; i < n; i++) peak = simd_max(peak, simd_abs(buffer[i]));
+  CSFrame peak = cs_frame(0), sum = cs_frame(0);
+  for (int i = 0; i < n; i++) { peak = simd_max(peak, simd_abs(buffer[i])); sum += buffer[i]; }
+  if (!isfinite(sum.x + sum.y)) { recover(c, buffer, n); peak = cs_frame(0); }
   falling_peak(&c->outputLeft, peak.x, fall);
   falling_peak(&c->outputRight, peak.y, fall);
   double reduction = c->limiter.lowestGain < 1 ? -cs_db(c->limiter.lowestGain) : 0;
@@ -208,13 +225,8 @@ double cs_strip_mix(CSStrip *s, const CSStripParams *p, const float *left, int l
   cs_cascade_set(&s->eq, p->sections, p->count, (int)(0.030 * s->rate));
   while (frames > 0) {
     int n = cs_min(frames, SCRATCH);
-    CSFrame peak = cs_frame(0);
-    for (int i = 0; i < n; i++) {
-      CSFrame x = simd_make_double2(left[i * leftStride], right[i * rightStride]);
-      peak = simd_max(peak, simd_abs(x));
-      s->scratch[i] = x;
-    }
-    loudest = fmax(loudest, cs_max2(peak));
+    for (int i = 0; i < n; i++) s->scratch[i] = simd_make_double2(left[i * leftStride], right[i * rightStride]);
+    loudest = fmax(loudest, cs_peak_and_clean(s->scratch, n));     // one bad sample would stay in the filters for good
     cs_cascade_process(&s->eq, s->scratch, n);
     if (s->gain.value == target) {
       if (target == 1) for (int i = 0; i < n; i++) mix[i] += s->scratch[i];
@@ -247,7 +259,7 @@ struct CSOutput {
   double smoothing;
   CSFrame fromLeft, fromRight;
   simd_float2 *delay;
-  int mask, write, current, next, fadeLeft, fadeFrames;
+  int mask, write, filled, current, next, fadeLeft, fadeFrames;
 };
 
 CSOutput *cs_output_create(double rate, double maxDelay) {
@@ -266,6 +278,13 @@ void cs_output_free(CSOutput *o) {
   free(o);
 }
 
+void cs_output_reset(CSOutput *o) { o->filled = 0; }
+
+/// What went in `frames` ago; silence from before the line was last switched on.
+static inline CSFrame delayed(const CSOutput *o, int frames) {
+  return frames < o->filled ? simd_double(o->delay[(o->write - frames) & o->mask]) : cs_frame(0);
+}
+
 void cs_output_write(CSOutput *o, const CSOutputParams *p, const CSFrame *input, float *left, int leftStride,
                      float *right, int rightStride, int frames) {
   int wanted = p->delay < 0 ? 0 : cs_min(p->delay, o->mask);
@@ -275,13 +294,16 @@ void cs_output_write(CSOutput *o, const CSOutputParams *p, const CSFrame *input,
     if (wanted || o->current || o->fadeLeft) {
       o->write = (o->write + 1) & o->mask;
       o->delay[o->write] = simd_float(x);
+      if (o->filled <= o->mask) o->filled++;
       if (o->fadeLeft == 0 && wanted != o->current) { o->next = wanted; o->fadeLeft = o->fadeFrames; }
-      x = simd_double(o->delay[(o->write - o->current) & o->mask]);
+      x = delayed(o, o->current);
       if (o->fadeLeft > 0) {
         double mix = 1 - (double)o->fadeLeft / o->fadeFrames;
-        x += mix * (simd_double(o->delay[(o->write - o->next) & o->mask]) - x);
+        x += mix * (delayed(o, o->next) - x);
         if (--o->fadeLeft == 0) o->current = o->next;
       }
+    } else {
+      o->filled = 0;
     }
     if (gliding) {
       o->fromLeft += (p->fromLeft - o->fromLeft) * o->smoothing;

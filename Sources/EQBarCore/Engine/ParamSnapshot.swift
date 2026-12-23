@@ -65,7 +65,7 @@ final class ParamSnapshot {
     self.recorder = recorder
     self.analyzer = analyzer
     self.awake = awake
-    self.silenceFrames = silenceFrames
+    self.silenceFrames = silenceFrames + (outputs.map(\.delay).max() ?? 0)      // what's still in the delay has to come out
     var hasher = Hasher()
     for plugin in plugins { hasher.combine(ObjectIdentifier(plugin)) }
     if let impulse { hasher.combine(ObjectIdentifier(impulse)) }
