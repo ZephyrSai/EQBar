@@ -1,33 +1,61 @@
 import AppKit
 import EQBarCore
+import UniformTypeIdentifiers
 
-/// Root of the menu bar popover. Created when the popover opens and released when it closes,
+enum Page: Int, CaseIterable {
+  case equalizer, tone, space, apps, output, studio
+
+  var title: String {
+    switch self {
+    case .equalizer: return "Equalizer"
+    case .tone: return "Tone"
+    case .space: return "Space"
+    case .apps: return "Apps"
+    case .output: return "Output"
+    case .studio: return "Studio"
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .equalizer: return "slider.vertical.3"
+    case .tone: return "dial.medium"
+    case .space: return "cube.transparent"
+    case .apps: return "square.grid.2x2"
+    case .output: return "hifispeaker"
+    case .studio: return "wand.and.stars"
+    }
+  }
+}
+
+/// Root of the menu. Created when the menu opens and released when it closes,
 /// so the UI costs nothing while it isn't on screen.
-final class PopoverViewController: NSViewController {
+final class PopoverViewController: NSViewController, PanelHost {
   private let controller: EQBarController
   private let onLayoutChange: () -> Void
 
   private let root = NSStackView()
   private var powerSwitch: NSSwitch!
   private var statusLabel: NSTextField!
+  private var profileButton: NSPopUpButton!
+  private var compareButton: NSButton!
   private var devicePopup: NSPopUpButton!
-  private var formatPopup: NSPopUpButton!
-  private var formats: [DeviceFormat] = []
-  private var formatKey = ""
+  private let nameRow = NSStackView()
   private var bannerContainer = NSStackView()
   private var volumeSlider: NSSlider!
   private var volumeValue: NSTextField!
   private var muteButton: NSButton!
-  private var balanceSlider: NSSlider!
-  private var tabs: NSSegmentedControl!
+  private var pages: PageBar!
   private var gearButton: NSButton!
   private let contentContainer = NSStackView()
+  private var scroll: NSScrollView!
+  private var scrollHeight: NSLayoutConstraint!
   private var content: PanelContent?
   private var observer: NSObjectProtocol?
   private var devices: [OutputDevice] = []
+  private var deviceKey = ""
 
-  private static var lastTab = 0
-  private let tabTitles = ["EQ", "Spatial", "Mixer", "Plugins"]
+  private static var lastPage = Page.equalizer
 
   init(controller: EQBarController, onLayoutChange: @escaping () -> Void) {
     self.controller = controller
@@ -40,71 +68,83 @@ final class PopoverViewController: NSViewController {
   override func loadView() {
     root.orientation = .vertical
     root.alignment = .leading
-    root.spacing = 10
+    root.spacing = 9
     root.edgeInsets = NSEdgeInsets(top: UI.inset, left: UI.inset, bottom: UI.inset, right: UI.inset)
     root.translatesAutoresizingMaskIntoConstraints = false
     root.widthAnchor.constraint(equalToConstant: UI.width).isActive = true
     // Shrink-wrap the content: never spread rows apart to fill extra height.
     root.setHuggingPriority(.required, for: .vertical)
 
-    // Header: power, name/status, output device, settings menu.
+    // Header: power, name and status, profile, compare, settings.
     powerSwitch = UI.toggle(controller.settings.enabled) { [weak self] on in self?.controller.setEnabled(on) }
-    powerSwitch.toolTip = "Turn EQBar processing on or off"
-    let title = UI.label("EQBar", size: 13, weight: .semibold, color: .labelColor)
+    powerSwitch.toolTip = "Turn EQBar on or off"
+    powerSwitch.setAccessibilityLabel("EQBar")
     statusLabel = UI.label("", size: 10)
-    let titleColumn = UI.column([title, statusLabel], spacing: 0)
-    devicePopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    devicePopup.controlSize = .small
-    devicePopup.font = .systemFont(ofSize: 11)
-    devicePopup.toolTip = "Output device"
-    devicePopup.widthAnchor.constraint(lessThanOrEqualToConstant: 150).isActive = true
-    devicePopup.onAction { [weak self] in self?.deviceChosen() }
+    let titleColumn = UI.column([UI.label("EQBar", size: 13, weight: .semibold, color: .labelColor), statusLabel], spacing: 0)
+    profileButton = UI.pullDown("Profiles", tooltip: "Save and recall the whole sound") { [weak self] in self?.profileMenu() ?? NSMenu() }
+    profileButton.widthAnchor.constraint(lessThanOrEqualToConstant: 130).isActive = true
+    compareButton = UI.button("Compare") { [weak self] in self?.controller.comparing.toggle() }
+    compareButton.setButtonType(.pushOnPushOff)
+    compareButton.toolTip = "Hear the original at the same loudness, so louder doesn't pass for better"
     gearButton = UI.iconButton("gearshape", tooltip: "Settings") { [weak self] in self?.showSettingsMenu() }
-    root.addArrangedSubview(UI.fill(UI.row([powerSwitch, titleColumn, UI.spacer(), devicePopup, gearButton])))
+    root.addArrangedSubview(UI.fill(UI.row([powerSwitch, titleColumn, UI.spacer(), profileButton, compareButton, gearButton])))
 
-    // Output format (sample rate / bit depth), like Audio MIDI Setup.
-    formatPopup = NSPopUpButton(frame: .zero, pullsDown: true)
-    formatPopup.controlSize = .small
-    formatPopup.font = .systemFont(ofSize: 11)
-    formatPopup.toolTip = "Output format of the current device. Changes it for the whole Mac, like Audio MIDI Setup."
-    formatPopup.setContentHuggingPriority(.init(1), for: .horizontal)
-    root.addArrangedSubview(UI.fill(UI.row([UI.label("Format"), formatPopup])))
-
+    nameRow.isHidden = true
+    root.addArrangedSubview(nameRow)
     bannerContainer.orientation = .vertical
     bannerContainer.alignment = .leading
     bannerContainer.isHidden = true
     root.addArrangedSubview(bannerContainer)
 
-    // Master volume and balance.
+    // Volume, output and level.
     muteButton = UI.iconButton("speaker.wave.2.fill", tooltip: "Mute") { [weak self] in
       guard let self else { return }
       self.controller.setMuted(!self.controller.settings.muted)
     }
+    muteButton.widthAnchor.constraint(equalToConstant: 20).isActive = true
     volumeSlider = UI.slider(controller.settings.volume, 0...2) { [weak self] v in
-      // Snap to 100% so it's easy to leave boost.
-      let snapped = abs(v - 1) < 0.025 ? 1 : v
-      self?.controller.setVolume(snapped)
+      self?.controller.setVolume(abs(v - 1) < 0.025 ? 1 : v)      // settles at 100%, so it's easy to leave boost
     }
     volumeSlider.toolTip = "System volume. Above 100% EQBar boosts up to +12 dB."
-    volumeValue = UI.value()
-    root.addArrangedSubview(UI.fill(UI.row([muteButton, volumeSlider, volumeValue])))
+    volumeSlider.setAccessibilityLabel("Volume")
+    volumeValue = UI.value(width: 48)
+    devicePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    devicePopup.controlSize = .small
+    devicePopup.font = .systemFont(ofSize: 11)
+    devicePopup.toolTip = "Output device"
+    devicePopup.widthAnchor.constraint(equalToConstant: 118).isActive = true
+    devicePopup.onAction { [weak self] in self?.deviceChosen() }
+    root.addArrangedSubview(UI.fill(UI.row([muteButton, volumeSlider, volumeValue, devicePopup], spacing: 7)))
+    root.addArrangedSubview(MeterView(controller: controller))
 
-    balanceSlider = UI.slider(controller.settings.balance, -1...1) { [weak self] v in
-      let snapped = abs(v) < 0.04 ? 0 : v
-      self?.controller.update { $0.balance = snapped }
-    }
-    balanceSlider.toolTip = "Balance"
-    root.addArrangedSubview(UI.fill(UI.row([UI.label("L", size: 10), balanceSlider, UI.label("R", size: 10)])))
+    pages = PageBar(Page.allCases.map { ($0.title, $0.symbol) }) { [weak self] i in self?.show(Page.allCases[i]) }
+    root.addArrangedSubview(pages)
 
-    root.addArrangedSubview(UI.separator())
-
-    tabs = UI.segmented(tabTitles, selected: Self.lastTab) { [weak self] index in self?.showTab(index) }
-    tabs.segmentDistribution = .fillEqually
-    root.addArrangedSubview(UI.fill(tabs))
-
+    // Pages scroll only when the screen is too small for them.
     contentContainer.orientation = .vertical
     contentContainer.alignment = .leading
-    root.addArrangedSubview(contentContainer)
+    contentContainer.translatesAutoresizingMaskIntoConstraints = false
+    contentContainer.setHuggingPriority(.required, for: .vertical)
+    let document = FlippedView()
+    document.translatesAutoresizingMaskIntoConstraints = false
+    document.addSubview(contentContainer)
+    scroll = NSScrollView()
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.scrollerStyle = .overlay
+    scroll.verticalScrollElasticity = .none
+    scroll.borderType = .noBorder
+    scroll.documentView = document
+    scroll.translatesAutoresizingMaskIntoConstraints = false
+    scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 100)
+    NSLayoutConstraint.activate([
+      contentContainer.topAnchor.constraint(equalTo: document.topAnchor),
+      contentContainer.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+      contentContainer.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+      document.widthAnchor.constraint(equalToConstant: UI.contentWidth),
+      scrollHeight
+    ])
+    root.addArrangedSubview(UI.fill(scroll))
 
     // Native frosted background with rounded corners; the menu bar panel itself is transparent.
     let background = NSVisualEffectView()
@@ -112,7 +152,8 @@ final class PopoverViewController: NSViewController {
     background.blendingMode = .behindWindow
     background.state = .active
     background.wantsLayer = true
-    background.layer?.cornerRadius = 12
+    background.layer?.cornerRadius = 14
+    background.layer?.cornerCurve = .continuous
     background.layer?.masksToBounds = true
     background.addSubview(root)
     NSLayoutConstraint.activate([
@@ -122,7 +163,7 @@ final class PopoverViewController: NSViewController {
       root.bottomAnchor.constraint(equalTo: background.bottomAnchor)
     ])
     view = background
-    showTab(Self.lastTab)
+    show(Self.lastPage)
     refresh()
   }
 
@@ -160,32 +201,25 @@ final class PopoverViewController: NSViewController {
     }
   }
 
-  // MARK: - Tabs and sub-pages
+  // MARK: - Pages
 
-  func showTab(_ index: Int) {
-    Self.lastTab = index
-    tabs.selectedSegment = index
-    let panel: PanelContent
-    switch index {
-    case 1: panel = SpatialPanel(controller: controller, layoutChanged: { [weak self] in self?.layoutChanged() })
-    case 2: panel = MixerPanel(controller: controller, layoutChanged: { [weak self] in self?.layoutChanged() })
-    case 3: panel = PluginsPanel(controller: controller, layoutChanged: { [weak self] in self?.layoutChanged() })
-    default:
-      panel = EQPanel(controller: controller,
-                      layoutChanged: { [weak self] in self?.layoutChanged() },
-                      openAutoEQ: { [weak self] in self?.showAutoEQ() })
+  func show(_ page: Page) {
+    Self.lastPage = page
+    pages.selected = page.rawValue
+    switch page {
+    case .equalizer: setContent(EQPanel(controller: controller, host: self))
+    case .tone: setContent(TonePanel(controller: controller, host: self))
+    case .space: setContent(SpacePanel(controller: controller, host: self))
+    case .apps: setContent(AppsPanel(controller: controller, host: self))
+    case .output: setContent(OutputPanel(controller: controller, host: self))
+    case .studio: setContent(StudioPanel(controller: controller, host: self))
     }
-    setContent(panel)
   }
 
-  func showAutoEQ() {
-    Self.lastTab = 0
-    tabs.selectedSegment = 0
-    let page = AutoEQPanel(controller: controller, close: { [weak self] in
-      guard let self else { return }
-      self.showTab(Self.lastTab)
-    }, layoutChanged: { [weak self] in self?.layoutChanged() })
-    setContent(page)
+  func openHeadphones() {
+    Self.lastPage = .equalizer
+    pages.selected = Page.equalizer.rawValue
+    setContent(AutoEQPanel(controller: controller) { [weak self] in self?.show(.equalizer) })
   }
 
   private func setContent(_ panel: PanelContent) {
@@ -193,12 +227,49 @@ final class PopoverViewController: NSViewController {
     content = panel
     contentContainer.addArrangedSubview(panel)
     layoutChanged()
+    scroll.documentView?.scroll(.zero)
   }
 
-  private func layoutChanged() {
+  func layoutChanged() {
+    guard isViewLoaded, content != nil else { return }
+    contentContainer.layoutSubtreeIfNeeded()
+    let wanted = contentContainer.fittingSize.height
+    scrollHeight.constant = wanted
     root.layoutSubtreeIfNeeded()
+    let limit = (view.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900, extra = root.fittingSize.height - (limit - 20)
+    if extra > 0 {
+      scrollHeight.constant = max(200, wanted - extra)
+      root.layoutSubtreeIfNeeded()
+    }
     preferredContentSize = root.fittingSize
     onLayoutChange()
+  }
+
+  func askForName(_ prompt: String, initial: String, done: @escaping (String) -> Void) {
+    let field = NSTextField(string: initial)
+    field.placeholderString = prompt
+    field.controlSize = .small
+    field.font = .systemFont(ofSize: 12)
+    field.setContentHuggingPriority(.init(1), for: .horizontal)
+    let close = { [weak self] in
+      guard let self else { return }
+      self.view.window?.makeFirstResponder(nil)
+      self.nameRow.isHidden = true
+      self.layoutChanged()
+    }
+    let save = { [weak field] in
+      let name = (field?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !name.isEmpty else { return NSSound.beep() }
+      close()
+      done(name)
+    }
+    let button = UI.button("Save", handler: save)
+    button.keyEquivalent = "\r"
+    nameRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    nameRow.addArrangedSubview(UI.fill(UI.row([field, button, UI.button("Cancel", handler: close)])))
+    nameRow.isHidden = false
+    layoutChanged()
+    view.window?.makeFirstResponder(field)
   }
 
   // MARK: - Refresh
@@ -208,14 +279,17 @@ final class PopoverViewController: NSViewController {
     powerSwitch.state = s.enabled ? .on : .off
     statusLabel.stringValue = statusText()
     volumeSlider.doubleValue = s.volume
+    volumeSlider.trackFillColor = s.volume > 1 ? .systemOrange : nil
     volumeValue.stringValue = s.muted ? "Muted" : volumeText(s.volume)
     let symbol = s.muted || s.volume == 0 ? "speaker.slash.fill"
       : s.volume > 1 ? "speaker.wave.3.fill" : "speaker.wave.2.fill"
-    muteButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mute")?
+    muteButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: s.muted ? "Unmute" : "Mute")?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
-    balanceSlider.doubleValue = s.balance
+    compareButton.state = controller.comparing ? .on : .off
+    compareButton.title = controller.comparing ? "Original" : "Compare"
+    compareButton.isEnabled = s.enabled
+    profileButton.item(at: 0)?.title = controller.activeProfile.map { $0.name + (controller.profileIsModified ? " •" : "") } ?? "Profiles"
     refreshDevices()
-    refreshFormats()
     refreshBanner()
     content?.refresh()
   }
@@ -225,61 +299,27 @@ final class PopoverViewController: NSViewController {
   }
 
   private func statusText() -> String {
+    if controller.asleep { return "Asleep" }
+    if controller.recorder != nil { return "Recording" }
     switch controller.status {
     case .off: return "Off"
     case .starting: return "Starting…"
-    case .running: return "On"
+    case .running: return UI.rate(controller.sampleRate)
     case .permissionRequired: return "Needs permission"
-    case .failed: return "Error"
+    case .failed: return "Problem"
     }
   }
 
   private func refreshDevices() {
+    let key = "\(controller.deviceRevision)|\(controller.outputDeviceUID)"
+    guard key != deviceKey else { return }
+    deviceKey = key
     devices = controller.outputDevices()
     devicePopup.removeAllItems()
-    for device in devices { devicePopup.addItem(withTitle: device.name) }
-    if let current = controller.outputDeviceID, let index = devices.firstIndex(where: { $0.id == current }) {
-      devicePopup.selectItem(at: index)
-    }
-  }
-
-  /// Rebuilt only when the device or its format changes, not on every volume tick.
-  private func refreshFormats() {
-    let (current, available) = controller.outputFormats()
-    let key = "\(controller.outputDeviceID ?? 0)|\(current?.fullTitle ?? "")|\(available.count)"
-    guard key != formatKey else { return }
-    formatKey = key
-    formats = available
-
-    let menu = NSMenu()
-    menu.autoenablesItems = false
-    menu.addItem(NSMenuItem(title: current?.fullTitle ?? "Unknown format", action: nil, keyEquivalent: ""))
-    var lastRate = -1.0
-    for format in available {
-      if format.sampleRate != lastRate {
-        lastRate = format.sampleRate
-        if menu.items.count > 1 { menu.addItem(.separator()) }
-        let header = NSMenuItem(title: format.rateTitle, action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-      }
-      let item = NSMenuItem(format.title, checked: format == current) { [weak self] in self?.formatChosen(format) }
-      item.indentationLevel = 1
-      menu.addItem(item)
-    }
-    formatPopup.menu = menu
-    formatPopup.isEnabled = !available.isEmpty
-  }
-
-  private func formatChosen(_ format: DeviceFormat) {
-    do {
-      try controller.setOutputFormat(format)
-    } catch {
-      let alert = NSAlert()
-      alert.messageText = "Couldn't switch to \(format.fullTitle)"
-      alert.informativeText = "\(error)"
-      alert.runModal()
-    }
+    let menu = NSMenu()       // two devices may share a name, which NSPopUpButton's own list would merge
+    for device in devices { menu.addItem(NSMenuItem(title: device.name, action: nil, keyEquivalent: "")) }
+    devicePopup.menu = menu
+    if let index = devices.firstIndex(where: { $0.id == controller.outputDeviceID }) { devicePopup.selectItem(at: index) }
   }
 
   private func deviceChosen() {
@@ -288,10 +328,60 @@ final class PopoverViewController: NSViewController {
     controller.selectOutput(devices[index].id)
   }
 
+  // MARK: - Profiles
+
+  private func profileMenu() -> NSMenu {
+    let menu = NSMenu(), active = controller.activeProfile
+    for profile in controller.settings.profiles {
+      menu.addItem(NSMenuItem(profile.name, checked: profile.id == active?.id) { [weak self] in self?.controller.applyProfile(id: profile.id) })
+    }
+    if !controller.settings.profiles.isEmpty { menu.addItem(.separator()) }
+    menu.addItem(NSMenuItem("Save Sound as Profile…") { [weak self] in
+      guard let self else { return }
+      self.askForName("Profile name", initial: "") { [controller = self.controller] in controller.saveProfile(named: $0) }
+    })
+    if let active {
+      menu.addItem(NSMenuItem("Update “\(active.name)”", enabled: controller.profileIsModified) { [weak self] in self?.controller.updateActiveProfile() })
+      menu.addItem(NSMenuItem("Undo Changes", enabled: controller.profileIsModified) { [weak self] in self?.controller.applyProfile(id: active.id) })
+      menu.addItem(NSMenuItem("Export “\(active.name)”…") { [weak self] in self?.export(active) })
+      menu.addItem(NSMenuItem("Delete “\(active.name)”") { [weak self] in self?.controller.deleteProfile(id: active.id) })
+    }
+    menu.addItem(NSMenuItem("Import Profile…") { [weak self] in self?.importProfile() })
+    menu.addItem(.separator())
+    menu.addItem(NSMenuItem("Reset to Original Sound") { [weak self] in self?.controller.resetSound() })
+    return menu
+  }
+
+  private func export(_ profile: SoundProfile) {
+    let panel = NSSavePanel(), controller = self.controller
+    panel.allowedContentTypes = [.json]
+    panel.nameFieldStringValue = "\(profile.name.replacingOccurrences(of: "/", with: "-")).json"
+    NSApp.activate(ignoringOtherApps: true)
+    panel.begin { response in
+      guard response == .OK, let url = panel.url else { return }
+      do { try controller.exportProfile(profile).write(to: url, options: .atomic) } catch { NSAlert(error: error).runModal() }
+    }
+  }
+
+  private func importProfile() {
+    let panel = NSOpenPanel(), controller = self.controller
+    panel.allowedContentTypes = [.json]
+    panel.message = "Choose a profile exported from EQBar"
+    NSApp.activate(ignoringOtherApps: true)
+    panel.begin { response in
+      guard response == .OK, let url = panel.url else { return }
+      if let data = try? Data(contentsOf: url), controller.importProfile(data) { return }
+      let alert = NSAlert()
+      alert.messageText = "That isn't an EQBar profile"
+      alert.informativeText = "Export one from EQBar's Profiles menu to see what it looks like."
+      alert.runModal()
+    }
+  }
+
   private var lastBanner: String?
 
   private var needsAccessibility: Bool {
-    controller.settings.volumeKeys && controller.settings.enabled && !Permissions.accessibilityGranted
+    ProcessInfo.processInfo.environment["EQBAR_SNAPSHOT"] == nil && controller.settings.volumeKeys && controller.settings.enabled && !Permissions.accessibilityGranted
   }
 
   private func refreshBanner() {
@@ -302,6 +392,7 @@ final class PopoverViewController: NSViewController {
     case .failed(let message): key = "failed:" + message
     default: break
     }
+    if let notice = controller.notice { key += "|" + notice }
     if needsAccessibility { key += "|accessibility|\(controller.settings.accessibilityPrompted)" }
     guard key != lastBanner else { return }
     lastBanner = key
@@ -313,7 +404,7 @@ final class PopoverViewController: NSViewController {
 
     if case .permissionRequired = controller.status {
       bannerContainer.addArrangedSubview(UI.wrappingLabel(
-        "EQBar needs the System Audio Recording permission to process your Mac's sound. Audio never leaves your Mac.",
+        "EQBar needs the System Audio Recording permission to process your Mac's sound. Nothing leaves your Mac.",
         color: .systemOrange))
       bannerContainer.addArrangedSubview(UI.row([
         UI.button("Open System Settings") { NSWorkspace.shared.open(CapturePermission.settingsURL) },
@@ -322,6 +413,11 @@ final class PopoverViewController: NSViewController {
     } else if case .failed(let message) = controller.status {
       bannerContainer.addArrangedSubview(UI.wrappingLabel(message, color: .systemRed))
       bannerContainer.addArrangedSubview(UI.button("Try Again") { [weak self] in self?.controller.scheduleRebuild(after: 0) })
+    }
+
+    if let notice = controller.notice {
+      bannerContainer.addArrangedSubview(UI.wrappingLabel(notice, color: .systemOrange))
+      bannerContainer.addArrangedSubview(UI.button("OK") { [weak self] in self?.controller.clearNotice() })
     }
 
     if needsAccessibility {
@@ -355,16 +451,27 @@ final class PopoverViewController: NSViewController {
   // MARK: - Settings menu
 
   private func showSettingsMenu() {
-    let s = controller.settings
-    let menu = NSMenu()
+    let s = controller.settings, menu = NSMenu()
+    menu.autoenablesItems = false
     menu.addItem(NSMenuItem("Launch at Login", checked: LoginItem.isEnabled) { LoginItem.toggle() })
+    menu.addItem(NSMenuItem("Keyboard Shortcuts…") { [controller] in
+      ShortcutsWindow.shared.show(controller: controller) { (NSApp.delegate as? AppDelegate)?.failedShortcuts ?? [] }
+    })
+    let styles = NSMenu()
+    for style in MenuBarStyle.allCases {
+      styles.addItem(NSMenuItem(style.title, checked: s.menuBarStyle == style) { [weak self] in self?.controller.update { $0.menuBarStyle = style } })
+    }
+    let stylesItem = NSMenuItem(title: "Menu Bar", action: nil, keyEquivalent: "")
+    stylesItem.submenu = styles
+    menu.addItem(stylesItem)
+    menu.addItem(.separator())
     menu.addItem(NSMenuItem("Show Spectrum", checked: s.showSpectrum) { [weak self] in
       self?.controller.update { $0.showSpectrum.toggle() }
-      self?.showTab(Self.lastTab)
+      self?.show(Self.lastPage)
     })
-    menu.addItem(NSMenuItem("Prevent Clipping (Limiter)", checked: s.limiter) { [weak self] in
-      self?.controller.update { $0.limiter.toggle() }
-    })
+    let limiter = NSMenuItem("Protect Against Clipping", checked: s.limiter) { [weak self] in self?.controller.update { $0.limiter.toggle() } }
+    limiter.toolTip = "Catches peaks that would distort. Leave this on unless you're measuring."
+    menu.addItem(limiter)
     let keysItem = NSMenuItem("Volume Keys: Boost & HDMI Volume", checked: s.volumeKeys) { [weak self] in
       guard let self else { return }
       self.controller.update { $0.volumeKeys.toggle() }
@@ -378,13 +485,11 @@ final class PopoverViewController: NSViewController {
 
     let permissions = NSMenu()
     let audioAllowed = CapturePermission.status == .authorized || controller.status == .running
-    permissions.addItem(NSMenuItem("System Audio Recording: \(audioAllowed ? "Allowed" : "Not Allowed")",
-                                   checked: audioAllowed) {
+    permissions.addItem(NSMenuItem("System Audio Recording: \(audioAllowed ? "Allowed" : "Not Allowed")", checked: audioAllowed) {
       NSWorkspace.shared.open(CapturePermission.settingsURL)
     })
     let axAllowed = Permissions.accessibilityGranted
-    permissions.addItem(NSMenuItem("Accessibility (volume keys): \(axAllowed ? "Allowed" : "Not Allowed")",
-                                   checked: axAllowed) {
+    permissions.addItem(NSMenuItem("Accessibility (volume keys): \(axAllowed ? "Allowed" : "Not Allowed")", checked: axAllowed) {
       Permissions.openAccessibilitySettings()
     })
     let permissionsItem = NSMenuItem(title: "Permissions", action: nil, keyEquivalent: "")
@@ -394,5 +499,12 @@ final class PopoverViewController: NSViewController {
     menu.addItem(NSMenuItem("About EQBar") { AboutPanel.show() })
     menu.addItem(NSMenuItem("Quit EQBar") { NSApp.terminate(nil) })
     menu.popUp(positioning: nil, at: NSPoint(x: 0, y: gearButton.bounds.height + 4), in: gearButton)
+  }
+}
+
+extension UI {
+  static func rate(_ hz: Double) -> String {
+    let k = hz / 1000
+    return k == k.rounded() ? String(format: "%.0f kHz", k) : String(format: "%.1f kHz", k)
   }
 }

@@ -35,13 +35,17 @@ public final class EQBarController {
   public internal(set) var sleepEnds: Date?
   public internal(set) var asleep = false
 
+  /// Changes whenever devices come, go or change, so views know when to list them again.
+  public internal(set) var deviceRevision = 0
+
   /// Plays the untouched sound at matched loudness while true.
   public var comparing = false { didSet { if comparing != oldValue { publish(); notify() } } }
   /// Set while the spectrum view is on screen; the audio thread only feeds the analyzer then.
   public var analyzerActive = false { didSet { if analyzerActive != oldValue { publish() } } }
-  public var sampleRate: Double { context?.sampleRate ?? outputDeviceID.map(Devices.nominalSampleRate).flatMap { $0 > 0 ? $0 : nil } ?? 48_000 }
-  public var analyzerRing: SampleRing? { context?.analyzerRing }
-  public var meters: CSMeters? { context?.meters }
+  var demo: Demo?
+  public var sampleRate: Double { demo != nil ? 48_000 : context?.sampleRate ?? outputDeviceID.map(Devices.nominalSampleRate).flatMap { $0 > 0 ? $0 : nil } ?? 48_000 }
+  public var analyzerRing: SampleRing? { demo?.ring ?? context?.analyzerRing }
+  public var meters: CSMeters? { demo?.meters ?? context?.meters }
 
   /// One-line engine summary for EQBAR_DEBUG logging.
   public var debugSummary: String {
@@ -174,7 +178,7 @@ public final class EQBarController {
     rebuildWork?.cancel()
     forceNextRebuild = forceNextRebuild || force
     let work = DispatchWorkItem { [weak self] in
-      guard let self, self.started else { return }
+      guard let self, self.started, self.demo == nil else { return }
       let force = self.forceNextRebuild
       self.forceNextRebuild = false
       if self.settings.enabled {
@@ -190,6 +194,7 @@ public final class EQBarController {
 
   func refreshDevice() {
     let previous = outputDeviceUID
+    deviceRevision += 1
     outputDeviceID = Devices.defaultOutput()
     if let id = outputDeviceID {
       outputDeviceUID = Devices.uid(id) ?? ""
@@ -398,7 +403,7 @@ public final class EQBarController {
   public func setVolume(_ value: Double) {
     // Boost needs the engine; while EQBar is off the control is plain system volume.
     let volume = min(settings.enabled ? 2 : 1, max(0, value))
-    if outputHasHardwareVolume, let id = outputDeviceID {
+    if demo == nil, outputHasHardwareVolume, let id = outputDeviceID {
       Devices.setHardwareVolume(id, Float(min(volume, 1)))
       if volume > 0 && outputHasHardwareMute && settings.muted { Devices.setHardwareMute(id, false) }
     }
@@ -410,7 +415,7 @@ public final class EQBarController {
   }
 
   public func setMuted(_ muted: Bool) {
-    if outputHasHardwareMute, let id = outputDeviceID { Devices.setHardwareMute(id, muted) }
+    if demo == nil, outputHasHardwareMute, let id = outputDeviceID { Devices.setHardwareMute(id, muted) }
     update { $0.muted = muted }
   }
 
@@ -422,6 +427,7 @@ public final class EQBarController {
 
   /// Playback level below maximum in dB, for the low-volume correction.
   public var volumeDB: Double {
+    if demo != nil { return -20 }
     if outputHasHardwareVolume, let id = outputDeviceID { return Devices.hardwareAttenuation(id) ?? 0 }
     return max(-60, 20 * log10(max(1e-3, Self.volumeGain(min(1, settings.volume)))))
   }

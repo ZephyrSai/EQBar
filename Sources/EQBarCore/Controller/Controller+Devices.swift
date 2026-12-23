@@ -7,7 +7,7 @@ import Foundation
 extension EQBarController {
   // MARK: - Outputs
 
-  public func outputDevices() -> [OutputDevice] { Devices.outputDevices() }
+  public func outputDevices() -> [OutputDevice] { demo?.devices ?? Devices.outputDevices() }
 
   /// Switches the system output; the default-device listener rebuilds the engine.
   public func selectOutput(_ id: AudioDeviceID) { Devices.setDefaultOutput(id) }
@@ -20,6 +20,7 @@ extension EQBarController {
   }
 
   public func outputFormats() -> (current: DeviceFormat?, available: [DeviceFormat]) {
+    if let demo { return (demo.formats[1], demo.formats) }
     guard let id = outputDeviceID else { return (nil, []) }
     return Devices.outputFormats(id)
   }
@@ -63,6 +64,7 @@ extension EQBarController {
   func deviceListChanged() {
     let devices = outputDevices(), uids = devices.map(\.uid), before = knownDevices
     guard Set(uids) != before else { return }
+    deviceRevision += 1
     knownDevices = Set(uids)
     if let uid = Self.deviceToSwitchTo(before: before, now: uids, settings: settings.devices), uid != outputDeviceUID,
        let device = devices.first(where: { $0.uid == uid }) {
@@ -74,7 +76,7 @@ extension EQBarController {
 
   // MARK: - Microphone
 
-  public var microphoneName: String? { Devices.defaultInput().flatMap(Devices.name) }
+  public var microphoneName: String? { demo != nil ? "MacBook Pro Microphone" : Devices.defaultInput().flatMap(Devices.name) }
   public var microphoneLevel: Double? { Devices.defaultInput().flatMap(Devices.inputLevel) }
 
   public var microphoneMuted: Bool {
@@ -109,7 +111,7 @@ extension EQBarController {
 
   /// Apps currently playing, plus any running app with settings of its own.
   public func audioApps() -> [AudioApp] {
-    AudioProcesses.apps().filter { $0.isPlaying || !(settings.apps[$0.key]?.isDefault ?? true) }
+    (demo?.apps ?? AudioProcesses.apps()).filter { $0.isPlaying || !(settings.apps[$0.key]?.isDefault ?? true) }
   }
 
   public func appSetting(_ key: String) -> AppSetting { settings.apps[key] ?? AppSetting() }

@@ -32,6 +32,17 @@
 	<string>NSApplication</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>EQBar commands</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>eqbar</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSEnvironment</key>
 	<dict>
 		<!-- Space-efficient malloc: ~3 MB less at idle and ~10 MB less once the menu has been opened.
@@ -40,7 +51,7 @@
 		<string>1</string>
 	</dict>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>EQBar processes your Mac's sound output to apply equalization, spatial audio and volume. Audio is processed on your Mac and never recorded or sent anywhere.</string>
+	<string>EQBar needs your Mac's sound output to shape its tone, space and volume. It all happens on your Mac: nothing is sent anywhere, and nothing is saved unless you press Record.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 ZephyrSai. Apache License 2.0. Inspired by eqMac by Roman Kisil.</string>
 </dict>

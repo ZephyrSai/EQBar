@@ -47,7 +47,7 @@ enum AboutPanel {
       if let link, let url = URL(string: link) { attributes[.link] = url }
       credits.append(NSAttributedString(string: text, attributes: attributes))
     }
-    add("A lean menu bar equalizer, spatial audio and volume mixer for macOS.\n")
+    add("Everything your Mac's sound needs, in the menu bar.\n")
     add("By ")
     add("ZephyrSai", link: "https://github.com/ZephyrSai/EQBar")
     add(". Open source under Apache 2.0.\n\n")
@@ -57,7 +57,7 @@ enum AboutPanel {
     add("Headphone profiles from ")
     add("AutoEq", link: "https://github.com/jaakkopasanen/AutoEq")
     add(" by Jaakko Pasanen (MIT).\n")
-    add("Crossfeed after Boris Mikhaylov's bs2b. Filters from Robert Bristow-Johnson's Audio EQ Cookbook.")
+    add("Filters from Robert Bristow-Johnson's Audio EQ Cookbook. Loudness after ITU-R BS.1770 and ISO 226.")
     NSApp.activate(ignoringOtherApps: true)
     NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: "EQBar"])
   }

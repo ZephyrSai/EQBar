@@ -1,109 +1,135 @@
 import AppKit
 import EQBarCore
 
-/// Development aid: `EQBAR_SNAPSHOT=/some/dir` opens the menu panel and saves every page to PNG,
-/// so the UI can be reviewed without screen-recording permission. Pages are shown with realistic
-/// settings (a graphic preset, a real AutoEQ profile, spatial on, two Apple effects), and the
-/// user's settings are put back afterwards. Never runs otherwise.
+/// Development aid: `EQBAR_SNAPSHOT=/some/dir` draws the menu off screen with stand-in apps and devices
+/// and saves every page to PNG, in light and dark, without touching the Mac's sound. Use it together with
+/// `EQBAR_SETTINGS=/some/empty/dir` so the real settings stay out of it.
 enum DebugSnapshots {
-  static func runIfRequested(controller: EQBarController, openPopover: @escaping () -> NSWindow?) {
-    guard let path = ProcessInfo.processInfo.environment["EQBAR_SNAPSHOT"] else { return }
+  static func runIfRequested(controller: EQBarController) -> Bool {
+    guard let path = ProcessInfo.processInfo.environment["EQBAR_SNAPSHOT"] else { return false }
+    guard ProcessInfo.processInfo.environment["EQBAR_SETTINGS"] != nil else {
+      NSLog("EQBar: set EQBAR_SETTINGS to an empty folder too, so your own settings aren't changed")
+      NSApp.terminate(nil)
+      return true
+    }
+    let demo = controller.startDemo()
     let directory = URL(fileURLWithPath: path, isDirectory: true)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let original = controller.settings
 
-    // A real profile for the Expert page, fetched while the first pages are captured.
-    var profile: ParametricProfile?
-    AutoEQService.shared.loadIndex { result in
-      guard case .success(let entries) = result,
-            let entry = entries.first(where: { $0.name == "Sennheiser HD 600" && $0.source == "oratory1990" }) else { return }
-      AutoEQService.shared.fetchProfile(entry) { result in
-        if case .success(let fetched) = result { DispatchQueue.main.async { profile = fetched } }
-      }
+    let hd600 = ParametricEQParser.parse("""
+      Preamp: -6.3 dB
+      Filter 1: ON LSC Fc 105 Hz Gain 6.5 dB Q 0.70
+      Filter 2: ON PK Fc 125 Hz Gain -2.7 dB Q 0.55
+      Filter 3: ON PK Fc 1301 Hz Gain -1.4 dB Q 1.60
+      Filter 4: ON PK Fc 3158 Hz Gain -1.8 dB Q 2.40
+      Filter 5: ON HSC Fc 10000 Hz Gain -3.1 dB Q 0.70
+      """)!
+    let dac = controller.outputDevices()
+    controller.updateSound { s in
+      s.space.crossfeed = 0.3; s.space.width = 1.1; s.space.roomEnabled = true; s.space.room = .mediumHall
+      s.bass.enabled = true; s.bass.strength = 0.5; s.tone.clarity = 0.25
     }
+    controller.setVolume(0.62)
+    controller.saveProfile(named: "Late Night")
+    controller.saveProfile(named: "Evening")
 
     let steps: [(name: String, delay: TimeInterval, action: (PopoverViewController) -> Void)] = [
-      ("0-popover", 0.8, { _ in }),
-      ("1-eq-advanced", 0.6, { vc in
-        if let rock = BuiltInPresets.advanced.first(where: { $0.name == "Rock" }) { controller.applyPreset(rock) }
-        vc.showTab(0)
+      ("equalizer", 1.2, { vc in
+        controller.updateEQ { $0.mode = .advanced; $0.graphic = [5, 4, 2, 0, -1, -1, 1, 2.5, 3, 2] }
+        controller.applyHeadphone(hd600, name: "Sennheiser HD 600", source: "oratory1990")
+        controller.updateActiveProfile()
+        vc.show(.equalizer)
       }),
-      ("2-eq-basic", 0.6, { vc in
-        controller.update { $0.eq.mode = .basic; $0.eq.basic = BasicGains(bass: 4, mid: -1.5, treble: 3) }
-        vc.showTab(0)
+      ("equalizer-31", 0.8, { vc in
+        controller.updateEQ { $0.mode = .fine; $0.fine = (0..<31).map { (4 * cos(Double($0) / 5) * 2).rounded() / 2 } }
+        vc.show(.equalizer)
       }),
-      ("3-eq-expert", 0.6, { vc in
-        if let profile { controller.applyProfile(profile, name: "Sennheiser HD 600") }
-        vc.showTab(0)
+      ("equalizer-expert", 0.8, { vc in
+        controller.updateEQ { $0.mode = .expert; $0.expert = hd600.bands }
+        vc.show(.equalizer)
       }),
-      ("4-spatial", 0.8, { vc in controller.updateSpatial { $0.enabled = true }; vc.showTab(1) }),
-      ("5-mixer", 0.6, { vc in vc.showTab(2) }),
-      ("6-plugins", 1.5, { vc in
-        for name in ["AUDynamicsProcessor", "AUMatrixReverb"]
-        where !controller.settings.plugins.contains(where: { $0.descriptor.name == name }) {
+      ("equalizer-basic", 0.6, { vc in controller.updateEQ { $0.mode = .basic; $0.basic = BasicGains(bass: 4, mid: -1.5, treble: 3) }; vc.show(.equalizer) }),
+      ("tone", 0.6, { vc in controller.updateActiveProfile(); vc.show(.tone) }),
+      ("tone-custom", 0.6, { vc in controller.updateSound { $0.bass.curve = .custom }; vc.show(.tone) }),
+      ("space", 0.6, { vc in controller.updateSound { $0.bass.curve = .punch }; vc.show(.space) }),
+      ("apps", 0.8, { vc in
+        controller.updateApp(key: "com.apple.Music", name: "Music") { $0.eq = [3, 3, 2, 0, 0, -1, 0, 1, 2, 3] }
+        controller.updateApp(key: "com.apple.Safari", name: "Safari") { $0.volume = 0.6; $0.outputUID = dac[1].uid }
+        controller.updateApp(key: "com.apple.FaceTime", name: "FaceTime") { $0.volume = 1.2; $0.priority = true }
+        AppsPanel.expanded = ["com.apple.Music"]
+        vc.show(.apps)
+      }),
+      ("output", 0.8, { vc in
+        controller.updateDevice(uid: dac[2].uid, name: dac[2].name) { $0.autoSwitch = true; $0.profileID = controller.settings.profiles.first?.id }
+        controller.setAlsoPlay(on: dac[1].uid, true)
+        vc.show(.output)
+      }),
+      ("studio", 1.5, { vc in
+        for name in ["AUDynamicsProcessor", "AUMatrixReverb"] {
           if let plugin = PluginCatalog.effects().first(where: { $0.name == name }) { controller.addPlugin(plugin) }
         }
-        vc.showTab(3)
+        vc.show(.studio)
       }),
-      ("7-autoeq", 2.5, { vc in
-        vc.showAutoEQ()
+      ("headphones", 3, { vc in
+        vc.openHeadphones()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
           if let field = vc.view.firstDescendant(of: NSSearchField.self) {
             field.stringValue = "HD 600"
             NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
           }
         }
-      })
+      }),
+      ("name", 0.6, { vc in vc.show(.space); vc.askForName("Profile name", initial: "Train") { _ in } })
     ]
 
-    // The panel closes whenever it loses focus; reopen it if that happens mid-run.
-    func current() -> (NSWindow, PopoverViewController)? {
-      guard let panel = openPopover(), let vc = panel.contentViewController as? PopoverViewController else { return nil }
-      return (panel, vc)
+    let window = SnapshotWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 400, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+    let menu = PopoverViewController(controller: controller) { [weak window] in
+      if let window, let size = window.contentViewController?.preferredContentSize { window.setContentSize(size) }
     }
+    window.contentViewController = menu
+    let looks = [(NSAppearance.Name.darkAqua, "dark"), (.aqua, "light")]
+    window.orderBack(nil)
 
-    func finish() {
-      current()?.0.close()
-      controller.update { $0 = original }
-      controller.updateSpatial { $0 = original.spatial }
-      let added = controller.settings.plugins.filter { plugin in !original.plugins.contains { $0.id == plugin.id } }
-      for plugin in added { controller.removePlugin(id: plugin.id) }
-      // The volume HUD as it looks when the keys boost past 100%.
-      VolumeHUD.shared.show(.init(volume: 1.5, muted: false, deviceHasVolume: true), below: nil)
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-        if let hud = VolumeHUD.shared.currentPanel { save(hud, to: directory.appendingPathComponent("9-hud.png")) }
+    func run(_ index: Int) {
+      guard index < steps.count else {
+        demo.stop()
         NSLog("EQBar: snapshots written to %@", directory.path)
-      }
-    }
-
-    func run(_ index: Int, attempt: Int = 0) {
-      guard index < steps.count else { return finish() }
-      guard attempt < 10 else { return run(index + 1) }     // give up on this page
-      guard let (_, vc) = current() else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { run(index, attempt: attempt + 1) }
-        return
+        return NSApp.terminate(nil)
       }
       let step = steps[index]
-      step.action(vc)
-      DispatchQueue.main.asyncAfter(deadline: .now() + step.delay) {
-        if let (panel, shown) = current(), shown === vc {
-          save(panel, to: directory.appendingPathComponent(step.name + ".png"))
-          run(index + 1)
-        } else {
-          run(index, attempt: attempt + 1)     // closed while waiting: show the page again
+      step.action(menu)
+      func capture(_ look: Int) {
+        guard look < looks.count else { return run(index + 1) }
+        window.appearance = NSAppearance(named: looks[look].0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (look == 0 ? step.delay : 0.25)) {
+          save(window, to: directory.appendingPathComponent("\(step.name)-\(looks[look].1).png"))
+          capture(look + 1)
         }
       }
+      capture(0)
     }
-    // Let launch-time prompts and activation settle first.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { run(0) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { run(0) }
+    return true
   }
 
   /// Renders the whole window, background included.
   private static func save(_ window: NSWindow, to url: URL) {
-    guard let view = window.contentView?.superview ?? window.contentView else { return }
+    guard let view = window.contentView else { return }
     view.layoutSubtreeIfNeeded()
     view.displayIfNeeded()
-    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+    // Twice the size whatever the screen, so the pictures are sharp.
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2), pixelsHigh: Int(view.bounds.height * 2),
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                     bytesPerRow: 0, bitsPerPixel: 0) else { return }
+    rep.size = view.bounds.size
+    // The frosted glass behind the menu doesn't draw into a picture; stand in for it.
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    window.effectiveAppearance.performAsCurrentDrawingAppearance {
+      NSColor.windowBackgroundColor.setFill()
+      NSBezierPath(roundedRect: view.bounds, xRadius: 14, yRadius: 14).fill()
+    }
+    NSGraphicsContext.restoreGraphicsState()
     view.cacheDisplay(in: view.bounds, to: rep)
     try? rep.representation(using: .png, properties: [:])?.write(to: url)
   }
@@ -117,4 +143,15 @@ extension NSView {
     }
     return nil
   }
+}
+
+/// Draws its controls the way they look in the window you're using.
+private final class SnapshotWindow: NSWindow {
+  override var isKeyWindow: Bool { true }
+  override var isMainWindow: Bool { true }
+  #if DEBUG
+  /// AppKit asks this before colouring switches and sliders; the window never takes focus, so answer for it.
+  @objc(hasKeyAppearance) var hasKeyAppearance: Bool { true }
+  @objc(_hasActiveAppearance) var hasActiveAppearance: Bool { true }
+  #endif
 }

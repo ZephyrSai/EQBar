@@ -2,7 +2,15 @@ import AppKit
 import EQBarCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  private let controller = EQBarController()
+  private let controller: EQBarController = {
+    // Development aid: keep test runs away from the real settings.
+    if let path = ProcessInfo.processInfo.environment["EQBAR_SETTINGS"] {
+      return EQBarController(store: SettingsStore(directory: URL(fileURLWithPath: path, isDirectory: true)))
+    }
+    return EQBarController()
+  }()
+  private lazy var hotkeys = Hotkeys { [weak self] action in self?.perform(action) }
+  var failedShortcuts: Set<String> { hotkeys.failed }
   private var statusItem: NSStatusItem!
   private var panel: MenuPanel?
   private var panelClosedAt = Date.distantPast
@@ -13,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var showObserver: NSObjectProtocol?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    if DebugSnapshots.runIfRequested(controller: controller) { return }
     // Only one copy may process audio. Settle that before creating anything.
     guard let runningPID = SingleInstance.acquire() else { return launch() }
     switch SingleInstance.ask(about: runningPID) {
@@ -43,6 +52,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if panel == nil { togglePopover() }
   }
 
+  // MARK: - Links and shortcuts
+
+  private var pendingCommands: [Command] = []
+  private var ready = false
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    for command in urls.compactMap(Command.init) {
+      if ready { controller.perform(command) } else { pendingCommands.append(command) }
+    }
+  }
+
+  private func perform(_ action: ShortcutAction) {
+    switch action {
+    case .toggle: controller.setEnabled(!controller.settings.enabled)
+    case .menu: togglePopover()
+    case .compare: controller.comparing.toggle()
+    case .nextProfile: controller.nextProfile()
+    case .nextOutput: controller.nextOutput()
+    case .muteMicrophone: controller.setMicrophoneMuted(!controller.microphoneMuted)
+    case .appLouder: controller.nudgeApp(by: 1.0 / 16)
+    case .appQuieter: controller.nudgeApp(by: -1.0 / 16)
+    }
+  }
+
   private func launch() {
     launched = true
     // A second copy that was started asks us to show where we are.
@@ -51,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self?.showPopover()
       }
 
-    statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     if let button = statusItem.button {
       button.target = self
       button.action = #selector(statusItemClicked(_:))
@@ -63,14 +96,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Let the menu bar icon appear first; connecting to Core Audio happens on the next run loop pass.
     DispatchQueue.main.async { [self] in
       controller.start()
+      ready = true
       updateMediaKeys()
+      hotkeys.update(controller.settings.shortcuts)
+      let waiting = pendingCommands
+      pendingCommands = []
+      waiting.forEach { controller.perform($0) }
     }
     Self.releaseFreedMemory(after: 3)
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, controller] in
-      DebugSnapshots.runIfRequested(controller: controller) { [weak self] in
-        self?.showPopover()
-        return self?.panel
-      }
       MemoryScenarios.runIfRequested(controller: controller, hooks: .init(
         openPopover: { [weak self] in
           guard let self else { return nil }
@@ -100,11 +134,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   @objc private func controllerChanged() {
     updateStatusItem()
     updateMediaKeys()
+    if ready { hotkeys.update(controller.settings.shortcuts) }
   }
 
   private func updateStatusItem() {
     guard let button = statusItem.button else { return }
-    let symbol: String
+    var symbol: String
     var tooltip = "EQBar"
     switch controller.status {
     case .permissionRequired:
@@ -120,12 +155,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       symbol = "slider.vertical.3"
       tooltip += " — \(controller.outputDeviceName)"
     }
+    if controller.asleep { symbol = "moon.zzz" }
+    if controller.recorder != nil { symbol = "record.circle" }
+    if controller.comparing { tooltip += " (playing the original)" }
+    var title = ""
+    switch controller.settings.menuBarStyle {
+    case .icon: break
+    case .rate: title = UI.rate(controller.sampleRate).replacingOccurrences(of: " kHz", with: "k")
+    case .volume: title = controller.settings.muted ? "Muted" : UI.percent(controller.settings.volume)
+    case .profile: title = controller.activeProfile?.name ?? ""
+    }
+    // Every settings change lands here; only touch the menu bar when something it shows is different.
+    let key = "\(symbol)|\(title)|\(tooltip)|\(controller.status == .off)"
+    guard key != shownStatus else { return }
+    shownStatus = key
     let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "EQBar")
     image?.isTemplate = true
     button.image = image
+    button.title = title.isEmpty ? "" : " " + title
+    button.imagePosition = title.isEmpty ? .imageOnly : .imageLeft
+    button.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     button.appearsDisabled = controller.status == .off
     button.toolTip = tooltip
   }
+
+  private var shownStatus = ""
 
   // MARK: - Status item
 
@@ -144,6 +198,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.addItem(NSMenuItem(enabled ? "Turn EQBar Off" : "Turn EQBar On") { [weak self] in
       self?.controller.setEnabled(!enabled)
     })
+    if enabled {
+      menu.addItem(NSMenuItem("Compare with Original", checked: controller.comparing) { [weak self] in self?.controller.comparing.toggle() })
+    }
+    if !controller.settings.profiles.isEmpty {
+      menu.addItem(.separator())
+      for profile in controller.settings.profiles {
+        menu.addItem(NSMenuItem(profile.name, checked: profile.id == controller.settings.activeProfile) { [weak self] in
+          self?.controller.applyProfile(id: profile.id)
+        })
+      }
+    }
     menu.addItem(.separator())
     menu.addItem(NSMenuItem("About EQBar") { AboutPanel.show() })
     menu.addItem(NSMenuItem("Quit EQBar") { NSApp.terminate(nil) })
@@ -186,6 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var accessibilityObserver: NSObjectProtocol?
 
   private func updateMediaKeys() {
+    guard ready else { return }
     let wanted = controller.settings.volumeKeys && controller.settings.enabled
     if wanted, mediaKeys == nil, Permissions.accessibilityGranted {
       let tap = MediaKeyTap { [weak self] key in self?.handleMediaKey(key) ?? false }

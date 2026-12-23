@@ -25,7 +25,8 @@ enum MemoryScenarios {
   }
 
   static func runIfRequested(controller: EQBarController, hooks: Hooks) {
-    guard let path = ProcessInfo.processInfo.environment["EQBAR_MEMTEST"] else { return }
+    guard let path = ProcessInfo.processInfo.environment["EQBAR_MEMTEST"],
+          ProcessInfo.processInfo.environment["EQBAR_SETTINGS"] != nil else { return }     // never on the real settings
     let original = controller.settings
     var lines: [String] = []
     var popover: PopoverViewController?
@@ -40,17 +41,20 @@ enum MemoryScenarios {
       NSLog("EQBar memtest: %@", line)
     }
 
+    func room(_ room: Room) { controller.updateSound { $0.space.roomEnabled = true; $0.space.mix = 0.4; $0.space.room = room } }
     // (name, action, seconds to wait before measuring)
     var steps: [(String, () -> Void, Double)] = [
-      ("idle, popover never opened", {}, 1),
-      ("popover open — EQ Advanced", { controller.update { $0.eq.mode = .advanced }; popover = hooks.openPopover() }, 1.5),
-      ("  EQ Basic", { controller.update { $0.eq.mode = .basic } }, 1),
-      ("  EQ Expert", { controller.update { $0.eq.mode = .expert } }, 1),
-      ("  Spatial tab", { popover?.showTab(1) }, 1),
-      ("  Mixer tab (polling)", { popover?.showTab(2) }, 3.5),
-      ("  Plugins tab", { popover?.showTab(3) }, 1),
-      ("  AutoEQ search 'HD 600'", {
-        popover?.showAutoEQ()
+      ("idle, menu never opened", {}, 1),
+      ("menu open, Equalizer", { controller.updateSound { $0.eq.mode = .advanced }; popover = hooks.openPopover(); popover?.show(.equalizer) }, 1.5),
+      ("  31 bands", { controller.updateSound { $0.eq.mode = .fine } }, 1),
+      ("  Expert", { controller.updateSound { $0.eq.mode = .expert } }, 1),
+      ("  Tone", { popover?.show(.tone) }, 1),
+      ("  Space", { popover?.show(.space) }, 1),
+      ("  Apps (polling)", { popover?.show(.apps) }, 3.5),
+      ("  Output", { popover?.show(.output) }, 1.5),
+      ("  Studio", { popover?.show(.studio) }, 1),
+      ("  headphone search 'HD 600'", {
+        popover?.openHeadphones()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
           if let field = popover?.view.firstDescendant(of: NSSearchField.self) {
             field.stringValue = "HD 600"
@@ -58,69 +62,40 @@ enum MemoryScenarios {
           }
         }
       }, 3.5),
-      ("popover closed", { popover = nil; hooks.closePopover() }, 3),
-      ("spatial ON (headphones, medium room)", {
-        controller.updateSpatial { s in s.enabled = true; s.output = .headphones; s.room = .mediumRoom; s.personalizedHRTF = false }
-      }, 5),
-      ("  spatial: 6 rapid room changes", {
-        for (i, room) in [RoomType.smallRoom, .largeHall, .cathedral, .plate, .mediumHall, .largeRoom].enumerated() {
-          DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.1) { controller.updateSpatial { $0.room = room } }
-        }
-      }, 5),
-      ("  spatial: cathedral", { controller.updateSpatial { $0.room = .cathedral } }, 5),
-      ("  spatial: speakers output", { controller.updateSpatial { $0.output = .builtInSpeakers; $0.room = .mediumRoom } }, 5),
-      ("spatial OFF", { controller.updateSpatial { $0.enabled = false } }, 3),
-      ("crossfeed medium + width 150%", { controller.update { $0.crossfeed = .medium; $0.stereoWidth = 1.5 } }, 1.5),
-      ("crossfeed off + width 100%", { controller.update { $0.crossfeed = .off; $0.stereoWidth = 1 } }, 1.5),
-      ("per-app volume 50% (extra tap)", {
-        if let app = AudioProcesses.apps().first {
-          controller.setAppVolume(key: app.key, name: app.name, volume: 0.5, muted: false)
+      ("menu closed", { popover = nil; hooks.closePopover() }, 3),
+      ("everything on, cathedral", {
+        room(.cathedral)
+        controller.updateSound { s in
+          s.bass.enabled = true; s.space.crossfeed = 0.4; s.space.width = 1.2; s.tone = .init()
+          s.tone.clarity = 0.3; s.tone.voice = 0.3; s.tone.tube = 0.3; s.level.lowVolume = true; s.level.autoLevel = true; s.level.night = 0.4
         }
       }, 3),
-      ("per-app volume back to 100%", {
-        for key in controller.settings.appVolumes.keys {
-          controller.setAppVolume(key: key, name: "", volume: 1, muted: false)
-        }
+      ("  40 rapid room changes", {
+        for i in 0..<40 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.05) { room(Room.allCases[i % 9]) } }
+      }, 4),
+      ("original sound", { controller.resetSound() }, 3),
+      ("app volume 50% (extra tap)", {
+        if let app = AudioProcesses.apps().first { controller.updateApp(key: app.key, name: app.name) { $0.volume = 0.5 } }
+      }, 3),
+      ("app volume back to 100%", {
+        for key in controller.settings.apps.keys { controller.updateApp(key: key, name: "") { $0 = AppSetting() } }
         controller.scheduleRebuild(after: 0)
       }, 3),
-      ("plugin catalog scanned", { _ = PluginCatalog.effects() }, 1.5),
       ("plugin added (Apple AUDelay)", {
         if let delay = PluginCatalog.effects().first(where: { $0.subtype == kAudioUnitSubType_Delay && $0.manufacturer == kAudioUnitManufacturer_Apple }) {
           controller.addPlugin(delay)
         }
       }, 3),
-      ("plugin removed", {
-        for plugin in controller.settings.plugins { controller.removePlugin(id: plugin.id) }
-      }, 3),
-      ("AutoEQ profile applied (HD 600)", {
-        AutoEQService.shared.loadIndex { result in
-          guard case .success(let entries) = result, let entry = AutoEQService.search("HD 600", in: entries).first else { return }
-          AutoEQService.shared.fetchProfile(entry) { profile in
-            if case .success(let p) = profile { controller.applyProfile(p, name: "memtest HD 600") }
-          }
-        }
-      }, 4),
-      ("volume indicator shown", {
-        VolumeHUD.shared.show(.init(volume: 1.25, muted: false, deviceHasVolume: true), below: hooks.statusButton())
-      }, 0.5),
-      ("volume indicator faded out", {}, 2.5)
+      ("plugin removed", { for plugin in controller.settings.plugins { controller.removePlugin(id: plugin.id) } }, 3)
     ]
     for cycle in 1...15 {
-      steps.append(("popover open/close cycle \(cycle)", {
+      steps.append(("menu open/close \(cycle)", {
         let vc = hooks.openPopover()
-        vc?.showTab(cycle % 4)
+        vc?.show(Page.allCases[cycle % 6])
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { hooks.closePopover() }
       }, 2.6))
     }
-    // Last, because Apple keeps its tables cached for the rest of the process's life.
-    steps.append(("spatial ON, personalized renderer (opt-in)", {
-      controller.updateSpatial { s in s.enabled = true; s.output = .headphones; s.room = .mediumRoom; s.personalizedHRTF = true }
-    }, 7))
-    steps.append(("restore settings", {
-      controller.update { $0 = original }
-      controller.updateSpatial { $0 = original.spatial }
-      controller.scheduleRebuild(after: 0)
-    }, 3))
+    steps.append(("restore settings", { controller.update { $0 = original }; controller.scheduleRebuild(after: 0) }, 3))
     steps.append(("final idle", {}, 3))
 
     if let focus = ProcessInfo.processInfo.environment["EQBAR_MEMTEST_STEPS"] {
@@ -133,7 +108,7 @@ enum MemoryScenarios {
       case "autoeq-quick":
         steps = [("idle", {}, 1.5),
                  ("popover open EQ", { popover = hooks.openPopover() }, 2.5),
-                 ("autoeq page", { AutoEQPanel.focusSearchOnShow = false; popover?.showAutoEQ() }, 4),
+                 ("autoeq page", { AutoEQPanel.focusSearchOnShow = false; popover?.openHeadphones() }, 4),
                  ("popover closed", { popover = nil; hooks.closePopover() }, 2)]
       default: break
       }

@@ -4,9 +4,9 @@ import CoreAudioKit
 import EQBarCore
 
 /// Third-party Audio Unit effects in the processing chain.
-final class PluginsPanel: NSStackView, PanelContent, NSMenuDelegate {
+final class PluginsSection: NSStackView, NSMenuDelegate {
   private let controller: EQBarController
-  private let layoutChanged: () -> Void
+  private weak var host: PanelHost?
   private let rows = NSStackView()
   private var addButton: NSPopUpButton!
   private var shownState: [String]?
@@ -14,9 +14,9 @@ final class PluginsPanel: NSStackView, PanelContent, NSMenuDelegate {
   /// Scanning installed components takes a moment, so do it once per launch, on first use.
   private static var catalog: [PluginDescriptor]?
 
-  init(controller: EQBarController, layoutChanged: @escaping () -> Void) {
+  init(controller: EQBarController, host: PanelHost?) {
     self.controller = controller
-    self.layoutChanged = layoutChanged
+    self.host = host
     super.init(frame: .zero)
     orientation = .vertical
     alignment = .leading
@@ -27,13 +27,12 @@ final class PluginsPanel: NSStackView, PanelContent, NSMenuDelegate {
     addButton.font = .systemFont(ofSize: 11)
     addButton.addItem(withTitle: "Add Plugin…")
     addButton.menu?.delegate = self
-    addArrangedSubview(UI.fill(UI.row([UI.label("Audio Unit Effects", weight: .medium, color: .labelColor),
-                                       UI.spacer(), addButton])))
+    addButton.toolTip = "Plugins run first, before the equalizer. Their windows stay open when this menu closes."
+    addArrangedSubview(UI.cardRow([UI.symbol("puzzlepiece.extension"), UI.title("Audio Unit Plugins"), UI.spacer(), addButton]))
     rows.orientation = .vertical
     rows.alignment = .leading
     rows.spacing = 6
     addArrangedSubview(rows)
-    addArrangedSubview(UI.wrappingLabel("Plugins run first in the chain, before the EQ and spatial audio. Their editor windows stay open when this panel closes."))
     refresh()
   }
 
@@ -47,16 +46,14 @@ final class PluginsPanel: NSStackView, PanelContent, NSMenuDelegate {
     guard state != shownState else { return }
     shownState = state
     rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    if plugins.isEmpty {
-      rows.addArrangedSubview(UI.label("No plugins added.", color: .tertiaryLabelColor))
-    }
+    rows.isHidden = plugins.isEmpty
     for (index, setting) in plugins.enumerated() {
       rows.addArrangedSubview(row(for: setting, index: index, count: plugins.count))
       if let error = controller.pluginErrors[setting.id] {
-        rows.addArrangedSubview(UI.wrappingLabel(error, size: 10, color: .systemRed))
+        rows.addArrangedSubview(UI.wrappingLabel(error, size: 10, color: .systemRed, width: UI.cardWidth))
       }
     }
-    layoutChanged()
+    host?.layoutChanged()
   }
 
   private func row(for setting: PluginSetting, index: Int, count: Int) -> NSView {
@@ -83,7 +80,7 @@ final class PluginsPanel: NSStackView, PanelContent, NSMenuDelegate {
       PluginWindows.shared.close(id)
       self?.controller.removePlugin(id: id)
     }
-    return UI.fill(UI.row([active, titles, UI.spacer(), edit, up, down, remove], spacing: 6))
+    return UI.cardRow([active, titles, UI.spacer(), edit, up, down, remove], spacing: 6)
   }
 
   // MARK: - Add menu (built when opened)
