@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EQBar · Equalizer for the macOS menu bar</title>
-<meta name="description" content="EQBar is a free, open-source, native macOS menu bar app: system-wide equalizer, AutoEQ headphone correction, spatial audio, per-app volume, Audio Unit plugins and volume boost. About 10 MB of memory at idle.">
+<title>EQBar · All your Mac's sound in one menu</title>
+<meta name="description" content="EQBar is a free, open-source, native macOS menu bar app: system-wide equalizer, headphone correction, bass and room effects, a volume for every app, several outputs at once, Audio Unit plugins and recording. No audio driver, about 10 MB of memory.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="EQBar · Equalizer for the macOS menu bar">
-<meta property="og:description" content="System-wide EQ, AutoEQ, spatial audio, per-app volume and Audio Unit plugins in a native macOS menu bar app. Free and open source.">
+<meta property="og:title" content="EQBar · All your Mac's sound in one menu">
+<meta property="og:description" content="System-wide EQ, headphone correction, bass and rooms, app volumes and several outputs at once, in one small native Mac app. Free and open source.">
 <meta property="og:url" content="https://zephyrsai.github.io/EQBar/">
-<meta property="og:image" content="https://zephyrsai.github.io/EQBar/img/eq-advanced.png">
+<meta property="og:image" content="https://zephyrsai.github.io/EQBar/img/equalizer-dark.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0A0E1A">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238C6CF5'/%3E%3Cstop offset='.5' stop-color='%233F8CE8'/%3E%3Cstop offset='1' stop-color='%232ED8A8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='url(%23g)'/%3E%3Cg stroke='%23fff' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M18 14v36M32 14v36M46 14v36'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Ccircle cx='18' cy='38' r='6'/%3E%3Ccircle cx='32' cy='24' r='6'/%3E%3Ccircle cx='46' cy='42' r='6'/%3E%3C/g%3E%3C/svg%3E">
@@ -188,8 +188,33 @@ h2{font-size:clamp(32px,4.2vw,52px);line-height:1.06;letter-spacing:-.035em;font
 .mode{padding:22px}
 .mode h3{font-size:19px;margin:14px 0 6px;letter-spacing:-.01em}
 .mode p{font-size:15px;color:var(--body)}
-@media(max-width:980px){.eqgrid{grid-template-columns:1fr}.shotcol{max-width:340px;margin:0 auto}.modes{grid-template-columns:1fr}}
+@media(max-width:980px){.eqgrid{grid-template-columns:1fr}.shotcol{max-width:340px;margin:0 auto}.modes:not(.four){grid-template-columns:1fr}}
 @media(max-width:560px){.tr{height:120px}.sl .v{font-size:12px;min-width:0}.sl{font-size:11px}}
+
+/* ================= 2.0 ================= */
+[data-theme="dark"] .tl,[data-theme="light"] .td{display:none}
+.modes.four{grid-template-columns:repeat(4,1fr)}
+.fc .m b{white-space:nowrap}
+.ticks.two{grid-template-columns:1fr 1fr;gap:12px 20px}
+.ticks.two li,.plg .ticks li{font-size:15px}
+.rng.bstr{margin:14px 0 0}.rng.bstr input{width:min(320px,50vw)}
+.shift{margin-top:18px;padding-top:16px;border-top:1px dashed var(--line2);display:grid;gap:9px;font-size:14px;color:var(--body)}
+.shift>b{font-size:14.5px;color:var(--text)}
+.shift>div{display:grid;grid-template-columns:64px minmax(0,1fr) 124px;gap:12px;align-items:center}
+.shift em{font-style:normal;text-align:right;font-weight:650;font-variant-numeric:tabular-nums;color:var(--text)}
+.sbar{position:relative;height:12px;border-radius:6px;background:var(--line)}
+.sbar:after{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--dim)}
+.sbar i{position:absolute;top:0;bottom:0;border-radius:6px;background:var(--grad)}
+.shift .old .sbar i{background:linear-gradient(90deg,var(--am),var(--or))}
+.links{margin-top:auto;padding-top:22px;display:flex;flex-wrap:wrap;gap:8px;font-size:14px;color:var(--muted)}
+.links b{width:100%;color:var(--text);font-size:15px}.links span{width:100%}
+.links code{font:600 13px var(--fm);background:var(--card2);border:1px solid var(--line);border-radius:7px;padding:5px 9px;color:var(--text);word-break:break-all}
+.qt{width:100%;border-collapse:collapse;font-size:15px}
+.qt th,.qt td{padding:11px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.qt tr:last-child>*{border-bottom:0}
+.qt th{font-weight:500;color:var(--body);padding-right:18px}.qt td{font-weight:700;text-align:right}
+@media(max-width:1020px){.modes.four{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.modes.four,.ticks.two{grid-template-columns:1fr}.shift>div{grid-template-columns:58px minmax(0,1fr)}.shift em{grid-column:2;text-align:left}.plg img,.spshot img{max-width:300px;margin:0 auto}}
 
 /* ================= AUTOEQ ================= */
 .aeq{display:grid;grid-template-columns:400px minmax(0,1fr);gap:24px;align-items:stretch}
@@ -300,20 +325,6 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
 .hud .bar{flex:1;height:8px;border-radius:4px;background:#E9E9EC;overflow:hidden}
 .hud .bar i{display:block;height:100%;width:0;background:#F2A33A;transition:width .18s}
 .hud b{font-size:15px;min-width:64px;text-align:right;font-variant-numeric:tabular-nums}
-.fmt{margin-top:20px;background:var(--mac);border:1px solid var(--macline);border-radius:16px;padding:14px;color:var(--mactext);box-shadow:var(--shadow2)}
-.fmt-row{display:flex;align-items:center;gap:12px;font-size:15px}
-.fmt-row span{color:var(--macdim)}
-.fmt-row .pop{flex:1;display:flex;justify-content:space-between;align-items:center;background:#3B3B40;border:1px solid #505056;border-radius:8px;padding:7px 10px;font-weight:600}
-.fmt-row .pop i{width:18px;height:18px;border-radius:5px;background:var(--macacc);display:grid;place-items:center;font-style:normal;font-size:11px;color:#fff}
-.menu{margin-top:10px;border-radius:10px;background:#323236;border:1px solid #4A4A50;padding:5px;font-size:15px}
-.menu div{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;cursor:pointer;transition:background .2s}
-.menu div:before{content:"";width:14px;text-align:center;font-size:13px}
-.menu div.ck:before{content:"\2713"}
-.menu div.hi{background:var(--macacc)}
-.menu div:hover{background:#3E3E44}
-.menu div.hi:hover{background:var(--macacc)}
-.menu small{margin-left:auto;color:var(--macdim);font-size:12.5px}
-.menu div.hi small{color:#DCE6FF}
 
 /* ================= HOW IT WORKS ================= */
 .pipe{padding:22px 22px 8px}
@@ -349,12 +360,6 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
 .fp>.card{padding:24px}
 .fp h3{font-size:19px;letter-spacing:-.01em;margin-bottom:4px}
 .fp .sub{font-size:14px;color:var(--muted);margin-bottom:18px}
-.mb{display:grid;grid-template-columns:200px minmax(0,1fr) 64px;gap:12px;align-items:center;padding:7px 0;font-size:14.5px}
-.mb span{color:var(--body)}
-.mb .t{height:12px;border-radius:6px;background:var(--line);overflow:hidden}
-.mb .t i{display:block;height:100%;width:0;border-radius:6px;background:var(--grad);transition:width 1.2s var(--ease);transition-delay:var(--d,0s)}
-.mb.hi .t i{background:linear-gradient(90deg,var(--am),var(--or))}
-.mb b{text-align:right;font-variant-numeric:tabular-nums}
 .nots{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 .nots span{font-size:14px;font-weight:600;padding:8px 12px;border-radius:10px;border:1px solid var(--line2);background:var(--card2)}
 .nots span:before{content:"\00d7";color:var(--red);font-weight:800;margin-right:7px}
@@ -362,7 +367,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
 .whys div{font-size:14.5px;color:var(--body);display:flex;gap:10px}
 .whys div:before{content:"";flex:none;width:8px;height:8px;border-radius:50%;margin-top:8px;background:var(--grad)}
 @media(max-width:1020px){.stats{grid-template-columns:repeat(3,1fr)}.fp{grid-template-columns:1fr}}
-@media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}.mb{grid-template-columns:120px minmax(0,1fr) 56px;font-size:13px}}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}}
 
 /* ================= PRIVACY ================= */
 .pv{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
@@ -431,7 +436,7 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <a class="logo" href="#top"><span class="mark"><span class="sv" data-sv="eq"></span></span>EQBar</a>
     <nav aria-label="Sections">
-      <a href="#features">Features</a><a href="#equalizer">Equalizer</a><a href="#autoeq">AutoEQ</a><a href="#spatial">Spatial</a><a href="#how">How it works</a><a href="#install">Install</a>
+      <a href="#features">Features</a><a href="#equalizer">Equalizer</a><a href="#tone">Tone</a><a href="#spatial">Space</a><a href="#mixer">Apps</a><a href="#quality">Measured</a><a href="#install">Install</a>
     </nav>
     <div class="act">
       <button class="ibtn" id="theme" type="button" aria-label="Switch light or dark theme"><span class="sv" data-sv="moon"></span></button>
@@ -448,20 +453,20 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <div>
       <span class="pill rv"><span class="dot"></span>Free and open source · macOS 14.4+</span>
-      <h1 class="rv" style="--d:.08s">The equalizer that lives in your <span class="grad">menu bar</span>.</h1>
-      <p class="lead rv" style="--d:.16s">EQBar is a native Mac app with a <b>system-wide equalizer</b>, <b>AutoEQ</b> headphone correction, <b>spatial audio</b>, <b>per-app volume</b> and <b>Audio Unit</b> plugins. It idles at about 10 MB and needs no audio driver.</p>
+      <h1 class="rv" style="--d:.08s">All your Mac’s sound, in one <span class="grad">menu</span>.</h1>
+      <p class="lead rv" style="--d:.16s">A <b>system-wide equalizer</b>, <b>headphone correction</b>, <b>bass and room effects</b>, a <b>volume for every app</b> and <b>several outputs at once</b>. EQBar is one small native app, and it installs no audio driver.</p>
       <div class="cta rv" style="--d:.24s">
-        <a class="btn pri" href="https://github.com/ZephyrSai/EQBar/releases/latest"><span class="sv" data-sv="down"></span><span class="two">Download for Mac<small>v1.0.0 · 0.7 MB · Apple silicon and Intel</small></span></a>
+        <a class="btn pri" href="https://github.com/ZephyrSai/EQBar/releases/latest"><span class="sv" data-sv="down"></span><span class="two">Download for Mac<small>v2.0.0 · 1.8 MB · Apple silicon and Intel</small></span></a>
         <a class="btn" href="https://github.com/ZephyrSai/EQBar"><span class="sv" data-sv="code"></span><span class="two">View the source<small>Apache License 2.0</small></span></a>
       </div>
-      <div class="facts rv" style="--d:.32s"><span>No account</span><span>No driver or extension</span><span>AppKit only, no web views</span><span>Under 1 MB</span></div>
+      <div class="facts rv" style="--d:.32s"><span>No account</span><span>No driver or extension</span><span>No web views</span><span>44.1 to 768 kHz</span></div>
       <p class="credit-line rv" style="--d:.4s">Made by <a href="https://github.com/ZephyrSai">ZephyrSai</a>. Inspired by <a href="https://github.com/bitgapp/eqMac">eqMac</a> by Roman Kisil.</p>
     </div>
     <div class="hv rv" style="--d:.2s" id="hv">
       <div class="mbar" data-depth="-3"><span class="l"><b>Music</b><span>File</span><span>Edit</span><span>View</span><span>Window</span></span><span class="me"><span class="sv" data-sv="eq"></span></span><span class="sv" data-sv="wifi"></span><span class="sv" data-sv="batt"></span><span class="clock" id="clock">Tue 10:42</span></div>
-      <div class="panel" data-depth="9"><img class="shot" src="img/eq-advanced.png" width="680" height="996" alt="The EQBar menu showing the 10-band equalizer with the Rock preset over a live spectrum"></div>
-      <div data-depth="-18" style="position:absolute;left:-34px;top:150px"><div class="fchip float"><span class="ic"><span class="sv" data-sv="mem"></span></span><div><b>10 MB</b><span>memory at idle</span></div></div></div>
-      <div data-depth="16" style="position:absolute;left:-50px;top:350px"><div class="fchip float" style="animation-delay:-2.3s"><span class="ic" style="--c:var(--blue)"><span class="sv" data-sv="cpu"></span></span><div><b>0.1% CPU</b><span>when nothing plays</span></div></div></div>
+      <div class="panel" data-depth="9"><img class="shot td" src="img/equalizer-dark.png" width="752" height="1174" alt="The EQBar menu: a 10-band equalizer over a live spectrum, with a headphone correction below"><img class="shot tl" src="img/equalizer-light.png" width="752" height="1174" alt="The EQBar menu: a 10-band equalizer over a live spectrum, with a headphone correction below"></div>
+      <div data-depth="-18" style="position:absolute;left:-34px;top:150px"><div class="fchip float"><span class="ic"><span class="sv" data-sv="mem"></span></span><div><b>10 MB</b><span>of memory</span></div></div></div>
+      <div data-depth="16" style="position:absolute;left:-50px;top:350px"><div class="fchip float" style="animation-delay:-2.3s"><span class="ic" style="--c:var(--blue)"><span class="sv" data-sv="cpu"></span></span><div><b>1.3% CPU</b><span>all effects on</span></div></div></div>
       <div data-depth="-10" style="position:absolute;left:-44px;top:530px"><div class="fchip float" style="animation-delay:-4.6s"><span class="ic" style="--c:var(--or)"><span class="sv" data-sv="spk"></span></span><div><b>+12 dB</b><span>volume boost</span></div></div></div>
     </div>
   </div>
@@ -472,18 +477,22 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <div class="head rv">
       <span class="eyebrow">Features</span>
-      <h2>Everything sits in one menu</h2>
-      <p class="lead">The full eqMac Pro feature set, rebuilt as a native AppKit app. Click the icon, adjust, and get back to what you were doing.</p>
+      <h2>Six pages cover it all</h2>
+      <p class="lead">Equalizer, Tone, Space, Apps, Output and Studio. Click the icon, adjust, and get back to what you were doing.</p>
     </div>
     <div class="fgrid" id="fgrid">
-      <div class="card fc rv"><span class="ic"><span class="sv" data-sv="eq"></span></span><h3>Equalizer</h3><p>Basic, 10-band Advanced, or Expert with parametric bands, drawn over a live spectrum analyzer.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="64">64</b><span>bands in Expert mode</span></div></div></div>
-      <div class="card fc rv" style="--d:.06s;--c:var(--blue)"><span class="ic"><span class="sv" data-sv="phones"></span></span><h3>AutoEQ</h3><p>Search the AutoEq project's headphone measurements and apply a correction in one click.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="8850">8,850</b><span>headphone profiles</span></div></div></div>
-      <div class="card fc rv" style="--d:.12s;--c:var(--purple)"><span class="ic"><span class="sv" data-sv="spatial"></span></span><h3>Spatial audio</h3><p>Stereo on two virtual speakers inside a simulated room, rendered by Apple's spatial audio engine.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="13">13</b><span>rooms to choose from</span></div></div></div>
-      <div class="card fc rv" style="--d:.18s;--c:var(--or)"><span class="ic"><span class="sv" data-sv="mixer"></span></span><h3>Per-app volume</h3><p>Every app that plays sound gets its own level and mute, from silent up to a boost.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="150" data-suf="%">150%</b><span>maximum per app</span></div></div></div>
-      <div class="card fc rv" style="--c:var(--am)"><span class="ic"><span class="sv" data-sv="plug"></span></span><h3>Audio Unit plugins</h3><p>Run any installed Audio Unit effect at the front of the chain and open its own editor.</p><div class="m-wrap"><div class="m"><b>AUv2 + v3</b><span>effects supported</span></div></div></div>
-      <div class="card fc rv" style="--d:.06s;--c:var(--red)"><span class="ic"><span class="sv" data-sv="spk"></span></span><h3>Volume keys</h3><p>Your keyboard's volume keys boost past the Mac's maximum and work on HDMI displays.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="12" data-pre="+" data-suf=" dB">+12 dB</b><span>of extra headroom</span></div></div></div>
-      <div class="card fc rv" style="--d:.12s;--c:var(--blue)"><span class="ic"><span class="sv" data-sv="wave"></span></span><h3>Output format</h3><p>Pick each device's sample rate and bit depth from the menu, as in Audio MIDI Setup.</p><div class="m-wrap"><div class="m"><b>kHz · bits</b><span>per output device</span></div></div></div>
-      <div class="card fc rv" style="--d:.18s;--c:var(--brand)"><span class="ic"><span class="sv" data-sv="width"></span></span><h3>Crossfeed and width</h3><p>bs2b crossfeed for easier headphone listening, plus a mid/side stereo width control.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="3">3</b><span>crossfeed strengths</span></div></div></div>
+      <div class="card fc rv"><span class="ic"><span class="sv" data-sv="eq"></span></span><h3>Equalizer</h3><p>Three knobs, 10 bands, 31 bands or fully parametric, drawn over a live spectrum.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="64">64</b><span>bands in Expert mode</span></div></div></div>
+      <div class="card fc rv" style="--d:.06s;--c:var(--blue)"><span class="ic"><span class="sv" data-sv="phones"></span></span><h3>Headphone correction</h3><p>Find your headphones, apply the fix. It stays separate from your own equalizer.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="8850">8,850</b><span>AutoEq profiles</span></div></div></div>
+      <div class="card fc rv" style="--d:.12s;--c:var(--or)"><span class="ic"><span class="sv" data-sv="bass"></span></span><h3>Bass</h3><p>Air, Deep and Punch curves, or draw your own. Warmth makes low notes audible on small speakers.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="4">4</b><span>bass curves</span></div></div></div>
+      <div class="card fc rv" style="--d:.18s;--c:var(--purple)"><span class="ic"><span class="sv" data-sv="spatial"></span></span><h3>Space</h3><p>Crossfeed, width and rooms, added around your stereo without recolouring it.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="9">9</b><span>rooms, from small to cathedral</span></div></div></div>
+      <div class="card fc rv" style="--c:var(--am)"><span class="ic"><span class="sv" data-sv="moon"></span></span><h3>Loudness</h3><p>Full sound at low volume, the same level from track to track, and a night mode for films.</p><div class="m-wrap"><div class="m"><b>ISO 226</b><span>hearing curves</span></div></div></div>
+      <div class="card fc rv" style="--d:.06s;--c:var(--brand)"><span class="ic"><span class="sv" data-sv="mixer"></span></span><h3>App mixer</h3><p>Volume, mute and a 10-band equalizer for each app. Calls can turn everything else down.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="150" data-suf="%">150%</b><span>maximum per app</span></div></div></div>
+      <div class="card fc rv" style="--d:.12s;--c:var(--blue)"><span class="ic"><span class="sv" data-sv="outs"></span></span><h3>Several outputs</h3><p>Play on two or more devices together, or send one app to a device of its own.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="500" data-suf=" ms">500 ms</b><span>delay to match a slow TV</span></div></div></div>
+      <div class="card fc rv" style="--d:.18s;--c:var(--red)"><span class="ic"><span class="sv" data-sv="spk"></span></span><h3>Volume keys</h3><p>Your keyboard's keys boost past the Mac's maximum, and work on HDMI displays.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="12" data-pre="+" data-suf=" dB">+12 dB</b><span>of extra volume</span></div></div></div>
+      <div class="card fc rv" style="--c:var(--purple)"><span class="ic"><span class="sv" data-sv="heart"></span></span><h3>Profiles</h3><p>Save the whole sound, switch with a shortcut, or load one whenever a device connects.</p><div class="m-wrap"><div class="m"><b>Compare</b><span>at matched loudness</span></div></div></div>
+      <div class="card fc rv" style="--d:.06s;--c:var(--am)"><span class="ic"><span class="sv" data-sv="plug"></span></span><h3>Plugins and impulse files</h3><p>Run any Audio Unit effect, and load recordings of real rooms and cabinets.</p><div class="m-wrap"><div class="m"><b>AUv2 + v3</b><span>effects supported</span></div></div></div>
+      <div class="card fc rv" style="--d:.12s;--c:var(--red)"><span class="ic"><span class="sv" data-sv="rec"></span></span><h3>Recording</h3><p>Record what you hear, effects included, as AAC, Apple Lossless or WAV.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="3">3</b><span>formats</span></div></div></div>
+      <div class="card fc rv" style="--d:.18s;--c:var(--brand)"><span class="ic"><span class="sv" data-sv="key"></span></span><h3>Shortcuts and links</h3><p>Set your own keys, or control EQBar from Shortcuts, Raycast and Stream Deck.</p><div class="m-wrap"><div class="m"><b class="cnt" data-to="8">8</b><span>keyboard shortcuts</span></div></div></div>
     </div>
   </div>
 </section>
@@ -493,22 +502,23 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <div class="head rv">
       <span class="eyebrow">Equalizer</span>
-      <h2>Three ways to shape the sound</h2>
-      <p class="lead">Start with bass, mid and treble, move to a 10-band graphic EQ, or go fully parametric. <b>Try it here:</b> pick a preset or drag the bands.</p>
+      <h2>Four ways to shape the sound</h2>
+      <p class="lead">Start with bass, mid and treble, or go fully parametric. <b>Try it here:</b> pick a preset or drag the bands.</p>
     </div>
     <div class="eqgrid">
       <div class="card eqcard rv">
         <div class="presets" id="presets"></div>
         <div class="screen"><span class="eq-lbl">Response</span><span class="eq-name" id="eqname">Rock</span><svg id="eqsvg" viewBox="0 0 1000 300" aria-label="Equalizer frequency response"></svg></div>
         <div class="sliders" id="sliders"></div>
-        <p class="note">The curve uses the same RBJ biquad maths EQBar runs on your audio, with Q 1.41 per graphic band.</p>
+        <p class="note">The curve uses the same filter maths EQBar runs on your audio.</p>
       </div>
-      <div class="shotcol rv" style="--d:.1s"><img class="shot" src="img/eq-expert.png" width="680" height="1150" loading="lazy" alt="Expert mode with ten parametric bands from the Sennheiser HD 600 AutoEQ profile"><span class="cap">Expert mode with an AutoEQ profile loaded</span></div>
+      <div class="shotcol rv" style="--d:.1s"><img class="shot td" src="img/expert-dark.png" width="752" height="1162" loading="lazy" alt="Expert mode with parametric bands you can drag in the graph"><img class="shot tl" src="img/expert-light.png" width="752" height="1162" loading="lazy" alt="Expert mode with parametric bands you can drag in the graph"><span class="cap">Expert mode: drag the points in the graph</span></div>
     </div>
-    <div class="modes">
-      <div class="card mode rv"><span class="tag" style="--c:var(--brand)">Basic</span><h3>Bass, mid and treble</h3><p>Two shelves and a peak for quick, safe changes.</p></div>
-      <div class="card mode rv" style="--d:.08s"><span class="tag" style="--c:var(--blue)">Advanced</span><h3>10-band graphic</h3><p>32 Hz to 16 kHz with 18 built-in presets and your own.</p></div>
-      <div class="card mode rv" style="--d:.16s"><span class="tag" style="--c:var(--purple)">Expert</span><h3>Up to 64 parametric bands</h3><p>Seven filter types. Imports EqualizerAPO text and eqMac presets.</p></div>
+    <div class="modes four">
+      <div class="card mode rv"><span class="tag" style="--c:var(--brand)">Basic</span><h3>Bass, mid and treble</h3><p>For quick, safe changes.</p></div>
+      <div class="card mode rv" style="--d:.06s"><span class="tag" style="--c:var(--blue)">10 bands</span><h3>The classic</h3><p>32 Hz to 16 kHz, with 18 built-in presets and your own.</p></div>
+      <div class="card mode rv" style="--d:.12s"><span class="tag" style="--c:var(--am)">31 bands</span><h3>Third-octave</h3><p>Fine control over every part of the range.</p></div>
+      <div class="card mode rv" style="--d:.18s"><span class="tag" style="--c:var(--purple)">Expert</span><h3>Up to 64 parametric bands</h3><p>Seven filter types, for both ears or just one. Reads Equalizer APO and eqMac presets.</p></div>
     </div>
   </div>
 </section>
@@ -517,13 +527,13 @@ footer a:hover{color:var(--text)}
 <section class="sec" id="autoeq">
   <div class="wrap">
     <div class="head rv">
-      <span class="eyebrow">AutoEQ</span>
+      <span class="eyebrow">Headphone correction</span>
       <h2>Search your headphones, apply the fix</h2>
-      <p class="lead">EQBar searches the <b>AutoEq</b> project's measurements by model, downloads the parametric correction and loads it as an Expert preset you can still adjust.</p>
+      <p class="lead">EQBar searches the <b>AutoEq</b> project's measurements by model and downloads the correction. It works on its own layer, from 0 to 150% strength, so <b>your equalizer stays as you set it</b>.</p>
     </div>
     <div class="aeq" id="aeq">
       <div class="macp rv">
-        <div class="mp-h"><span class="sv" data-sv="back"></span>Headphone Profiles (AutoEQ)</div>
+        <div class="mp-h"><span class="sv" data-sv="back"></span>Choose Your Headphones</div>
         <div class="mp-s"><span class="sv" data-sv="search"></span><span id="aq"></span><span class="caret"></span></div>
         <div class="mp-l" id="al"></div>
         <div class="mp-f"><span id="am">Type a model name</span><span class="mp-b" id="ab">Apply</span></div>
@@ -532,70 +542,114 @@ footer a:hover{color:var(--text)}
         <div class="aeq-h"><div><b>Sennheiser HD 600</b><span>Measured by oratory1990 · 10 filters · preamp −6.3 dB</span></div><span class="tag" id="atag" style="--c:var(--blue)">Correction</span></div>
         <div class="screen"><svg id="asv" viewBox="0 0 1000 300" aria-label="HD 600 correction curve"></svg></div>
         <div class="bands" id="abands"></div>
-        <div class="toast" id="atoast"><span class="sv" data-sv="check"></span>Applied as an Expert preset you can tweak<button class="btn sm replay" id="areplay" type="button"><span class="sv" data-sv="replay"></span>Replay</button></div>
+        <div class="toast" id="atoast"><span class="sv" data-sv="check"></span>Applied. Your own equalizer is untouched<button class="btn sm replay" id="areplay" type="button"><span class="sv" data-sv="replay"></span>Replay</button></div>
       </div>
     </div>
     <p class="note rv" style="text-align:center;margin-top:20px">Profiles come from <a href="https://github.com/jaakkopasanen/AutoEq">AutoEq</a> by Jaakko Pasanen (MIT). The index is fetched when you first search and cached for a week.</p>
   </div>
 </section>
 
+<!-- ================= TONE ================= -->
+<section class="sec alt" id="tone">
+  <div class="wrap">
+    <div class="head rv">
+      <span class="eyebrow">Tone</span>
+      <h2>Bass with a shape, not just more of it</h2>
+      <p class="lead">Pick a curve and set how strong it is. Clarity, voice, tube and loudness sit on the same page.</p>
+    </div>
+    <div class="eqgrid">
+      <div class="card eqcard rv">
+        <div class="presets" id="bcurves"></div>
+        <div class="screen"><span class="eq-lbl">Bass curve</span><span class="eq-name" id="bname">Punch</span><svg id="bsv" viewBox="0 0 1000 300" aria-label="Bass curve"></svg></div>
+        <p class="note" id="bsum"></p>
+        <label class="rng bstr">Strength <input type="range" id="bstr" min="25" max="150" value="100"><b id="bstrv">100%</b></label>
+        <ul class="ticks two">
+          <li><span><b>Warmth</b> adds the overtones small speakers can play</span></li>
+          <li><span><b>Clarity</b> brings out detail in the highs</span></li>
+          <li><span><b>Voice</b> lifts speech out of a busy mix</span></li>
+          <li><span><b>Tube</b> adds a soft, valve-like colour</span></li>
+          <li><span><b>Full when quiet</b> keeps bass and treble at low volume</span></li>
+          <li><span><b>Even loudness</b> and <b>night mode</b> tame sudden jumps</span></li>
+        </ul>
+      </div>
+      <div class="shotcol rv" style="--d:.1s"><img class="shot td" src="img/tone-dark.png" width="752" height="1176" loading="lazy" alt="The Tone page with bass, character and loudness controls"><img class="shot tl" src="img/tone-light.png" width="752" height="1176" loading="lazy" alt="The Tone page with bass, character and loudness controls"></div>
+    </div>
+  </div>
+</section>
+
 <!-- ================= SPATIAL ================= -->
-<section class="sec alt" id="spatial">
+<section class="sec" id="spatial">
   <div class="wrap sp">
     <div class="card roomcard rv">
       <div class="screen">
-        <div class="r-badge"><b id="rname">Medium Room</b><span id="rinfo">HRTF · 26%</span></div>
-        <svg id="rsv" viewBox="0 0 640 430" aria-label="Top view of the listener, two virtual speakers and the room"></svg>
+        <div class="r-badge"><b id="rname">Medium Room</b><span id="rinfo">25% room</span></div>
+        <svg id="rsv" viewBox="0 0 640 430" aria-label="Top view of the listener, two speakers and the room around them"></svg>
       </div>
-      <div class="rctl"><div class="presets" id="rooms"></div><label class="rng">Speaker angle <input type="range" id="angle" min="10" max="90" value="27"><b id="angv">27°</b></label></div>
+      <div class="rctl"><div class="presets" id="rooms"></div><label class="rng">Amount <input type="range" id="amount" min="0" max="100" value="25"><b id="amountv">25%</b></label><label class="rng" style="margin-left:0">Width <input type="range" id="width" min="50" max="160" value="110"><b id="widthv">110%</b></label></div>
+      <div class="shift" id="shift">
+        <b>How far the room moves the tone of centred sound, such as vocals</b>
+        <div><span>EQBar 2</span><div class="sbar"><i style="left:46.4%;width:9%"></i></div><em>−0.7 to +1.1 dB</em></div>
+        <div class="old"><span>EQBar 1</span><div class="sbar"><i style="left:30%;width:65%"></i></div><em>−4 to +9 dB</em></div>
+      </div>
     </div>
     <div>
       <div class="head l rv">
-        <span class="eyebrow">Spatial audio</span>
-        <h2>Speakers in a room, on your headphones</h2>
-        <p class="lead">EQBar places your stereo on two virtual speakers in front of you, inside a simulated room, using Apple's <b>AUSpatialMixer</b>.</p>
+        <span class="eyebrow">Space</span>
+        <h2>Your stereo stays. The room is added.</h2>
+        <p class="lead">Many spatial effects rebuild the whole mix through a model of an average head, which can leave voices thin or hollow. EQBar keeps the original stereo and adds the space around it.</p>
       </div>
       <div class="spshot">
         <ul class="ticks rv" style="margin-top:0">
-          <li><span><b>Headphones</b> get Apple's high-quality HRTF renderer</span></li>
-          <li><span><b>Speakers</b> use equal-power panning</span></li>
-          <li><span><b>13 rooms</b>, from a small room to a cathedral</span></li>
-          <li><span><b>Crossfeed</b> and <b>stereo width</b> on the same page</span></li>
-          <li><span>Detects headphones on its own, with an optional personalized profile</span></li>
+          <li><span><b>Crossfeed</b> eases hard left and right on headphones and leaves the centre alone</span></li>
+          <li><span><b>Width</b> spreads the sides without making the bass boomy</span></li>
+          <li><span><b>Nine rooms</b> with dense, smooth echoes that don't ring</span></li>
+          <li><span><b>Real rooms</b> too, from impulse response files</span></li>
+          <li><span>Works on headphones and speakers alike</span></li>
         </ul>
-        <img class="shot rv" style="--d:.1s" src="img/spatial.png" width="680" height="844" loading="lazy" alt="The Spatial page of the EQBar menu">
+        <div class="rv" style="--d:.1s"><img class="shot td" src="img/space-dark.png" width="752" height="1076" loading="lazy" alt="The Space page of the EQBar menu"><img class="shot tl" src="img/space-light.png" width="752" height="1076" loading="lazy" alt="The Space page of the EQBar menu"></div>
       </div>
     </div>
   </div>
 </section>
 
 <!-- ================= MIXER + PLUGINS ================= -->
-<section class="sec" id="mixer">
+<section class="sec alt" id="mixer">
   <div class="wrap">
     <div class="head rv">
-      <span class="eyebrow">Mixer and plugins</span>
-      <h2>A level for every app, and your own effects</h2>
-      <p class="lead">Turn the video call down without touching your music, and put any Audio Unit effect in front of the EQ.</p>
+      <span class="eyebrow">Apps and outputs</span>
+      <h2>Every app at its own level, on any device</h2>
+      <p class="lead">Music on the desk speakers, the film on the TV, the call in your ears.</p>
     </div>
     <div class="duo">
       <div class="card rv">
         <span class="ic" style="--c:var(--or)"><span class="sv" data-sv="mixer"></span></span>
-        <h3>Per-app volume</h3>
+        <h3>App mixer</h3>
         <p>Apps appear while they play sound. Drag a level, or go past the line to boost.</p>
         <div class="mx" id="mx"></div>
-      </div>
-      <div class="card rv" style="--d:.1s">
-        <span class="ic" style="--c:var(--am)"><span class="sv" data-sv="plug"></span></span>
-        <h3>Audio Unit effects</h3>
-        <p>Add compressors, reverbs or room correction from any vendor. They run first, before the EQ and spatial audio.</p>
         <div class="plg">
           <ul class="ticks" style="margin-top:4px">
-            <li><span><b>AUv2 and AUv3</b> effects from every installed vendor</span></li>
-            <li><span><b>Open the editor</b> in its own window</span></li>
-            <li><span><b>Bypass and reorder</b> with one click</span></li>
-            <li><span><b>Settings are saved</b> with each plugin</span></li>
+            <li><span><b>Its own equalizer</b> for each app</span></li>
+            <li><span><b>Its own output</b>, separate from the rest</span></li>
+            <li><span><b>Priority</b> for calls: other apps drop while someone talks, by an amount you set</span></li>
+            <li><span><b>Leave alone</b> an app you don't want processed</span></li>
           </ul>
-          <img class="shot" src="img/plugins.png" width="680" height="620" loading="lazy" alt="The Plugins page with AUDynamicsProcessor and AUMatrixReverb">
+          <div><img class="shot td" src="img/apps-dark.png" width="752" height="1038" loading="lazy" alt="The Apps page with Music, Safari and FaceTime"><img class="shot tl" src="img/apps-light.png" width="752" height="1038" loading="lazy" alt="The Apps page with Music, Safari and FaceTime"></div>
+        </div>
+      </div>
+      <div class="card rv" style="--d:.1s">
+        <span class="ic" style="--c:var(--blue)"><span class="sv" data-sv="outs"></span></span>
+        <h3>Outputs</h3>
+        <p>Choose where sound goes, or press + to play on more than one device. EQBar matches their sample rates, holds back the faster ones so they stay in step, and puts everything back when you're done.</p>
+        <div class="plg">
+          <ul class="ticks" style="margin-top:4px">
+            <li><span><b>Switch by itself</b> when your favourite device connects</span></li>
+            <li><span><b>A profile per device</b>, loaded automatically</span></li>
+            <li><span><b>Format</b>: sample rate and bit depth, as in Audio MIDI Setup</span></li>
+            <li><span><b>Keep awake</b> for DACs that clip the first note</span></li>
+            <li><span><b>Delay</b> for TVs whose picture lags behind the sound</span></li>
+            <li><span><b>Microphone</b> level and mute</span></li>
+          </ul>
+          <div><img class="shot td" src="img/output-dark.png" width="752" height="978" loading="lazy" alt="The Output page with a USB DAC and speakers playing together"><img class="shot tl" src="img/output-light.png" width="752" height="978" loading="lazy" alt="The Output page with a USB DAC and speakers playing together"></div>
         </div>
       </div>
     </div>
@@ -603,11 +657,11 @@ footer a:hover{color:var(--text)}
 </section>
 
 <!-- ================= VOLUME + FORMAT ================= -->
-<section class="sec alt" id="volume">
+<section class="sec" id="volume">
   <div class="wrap">
     <div class="head rv">
-      <span class="eyebrow">Volume and format</span>
-      <h2>Louder than 100%, at the format you choose</h2>
+      <span class="eyebrow">Volume and studio</span>
+      <h2>Louder than 100%, and ready to record</h2>
       <p class="lead">EQBar's volume is your Mac's volume. Past the top, the keys keep going with a clean boost.</p>
     </div>
     <div class="duo">
@@ -625,64 +679,78 @@ footer a:hover{color:var(--text)}
         <div class="hud" id="hud"><span class="sv" data-sv="spk"></span><span class="bar"><i id="hudbar"></i></span><b id="hudv">+0.0 dB</b></div>
       </div>
       <div class="card rv" style="--d:.1s">
-        <span class="ic" style="--c:var(--blue)"><span class="sv" data-sv="wave"></span></span>
-        <h3>Output format</h3>
-        <p>The same sample rate and bit depth choices as Audio MIDI Setup, one click from the menu bar. Click a format to try it.</p>
-        <div class="fmt">
-          <div class="fmt-row"><span>Format</span><div class="pop"><span id="fsel">2 ch 24-bit Integer 48.0 kHz</span><i>⌄</i></div></div>
-          <div class="menu" id="fmenu"></div>
+        <span class="ic" style="--c:var(--purple)"><span class="sv" data-sv="rec"></span></span>
+        <h3>Studio</h3>
+        <p>For everything beyond listening.</p>
+        <div class="plg">
+          <ul class="ticks" style="margin-top:4px">
+            <li><span><b>Audio Unit effects</b> from any vendor, with their own editors</span></li>
+            <li><span><b>Impulse responses</b> of real rooms and cabinets</span></li>
+            <li><span><b>Record</b> what you hear to your Music folder</span></li>
+            <li><span><b>Sleep timer</b> that fades out gently</span></li>
+          </ul>
+          <div><img class="shot td" src="img/studio-dark.png" width="752" height="902" loading="lazy" alt="The Studio page with plugins, recording and sleep timer"><img class="shot tl" src="img/studio-light.png" width="752" height="902" loading="lazy" alt="The Studio page with plugins, recording and sleep timer"></div>
         </div>
-        <p class="note">Example list. Each device shows the formats it supports.</p>
+        <div class="links"><b>Control it from anywhere</b><code>eqbar://profile?name=Evening</code><code>eqbar://output?name=AirPods</code><code>eqbar://sleep?minutes=45</code><span>Links work in Shortcuts, Raycast, Stream Deck and scripts. None of them can record, install or delete anything.</span></div>
       </div>
     </div>
   </div>
 </section>
 
 <!-- ================= HOW IT WORKS ================= -->
-<section class="sec" id="how">
+<section class="sec alt" id="how">
   <div class="wrap">
     <div class="head rv">
       <span class="eyebrow">How it works</span>
       <h2>Built on Core Audio process taps</h2>
-      <p class="lead">macOS 14.4 added process taps, a public API for capturing what apps play. EQBar taps the system mix, mutes the original, runs it through its signal chain and plays it on your output. <b>Nothing to install in the system.</b></p>
+      <p class="lead">macOS 14.4 added process taps, a public API for capturing what apps play. EQBar taps the sound, mutes the original, runs it through its signal chain and plays it on your output. <b>Nothing to install in the system.</b></p>
     </div>
     <div class="card pipe rv" id="pipe">
-      <svg viewBox="0 0 1200 470" id="psv" aria-label="Audio path from apps through the process tap and EQBar's signal chain to the output device"></svg>
+      <svg viewBox="0 0 1200 470" id="psv" aria-label="Audio path from apps through the process taps and EQBar's signal chain to your outputs"></svg>
       <ol class="plist">
         <li>Your apps play as usual</li><li class="arr">↓</li>
-        <li>Process tap<small>captures the mix, mutes the original</small></li><li class="arr">↓</li>
-        <li>Preamp<small>headroom for boosts</small></li><li>Plugins<small>your Audio Units</small></li><li>Equalizer<small>up to 64 bands</small></li><li>Spatial<small>HRTF and rooms</small></li><li>Crossfeed<small>bs2b</small></li><li>Stereo width<small>mid/side</small></li><li>Volume<small>boost to +12 dB</small></li><li>Limiter<small>stops clipping</small></li><li class="arr">↓</li>
-        <li>Your output<small>headphones, speakers, HDMI</small></li>
+        <li>Process taps<small>capture the sound, mute the original</small></li><li class="arr">↓</li>
+        <li>App mixer<small>level and EQ per app</small></li><li>Plugins<small>your Audio Units</small></li><li>Equalizer<small>and bass curve</small></li><li>Character<small>warmth, clarity, tube</small></li><li>Stereo<small>voice, width, crossfeed</small></li><li>Loudness<small>even level, night mode</small></li><li>Room<small>then headphone correction</small></li><li>Limiter<small>stops clipping</small></li><li class="arr">↓</li>
+        <li>Your outputs<small>headphones, speakers, HDMI</small></li>
       </ol>
     </div>
     <div class="facts3">
       <div class="card fact rv"><span class="ic"><span class="sv" data-sv="bolt"></span></span><div><b>Real-time safe</b><span>The audio thread never allocates memory or waits on a lock.</span></div></div>
-      <div class="card fact rv" style="--d:.08s"><span class="ic" style="--c:var(--blue)"><span class="sv" data-sv="clock"></span></span><div><b>About 5 to 11 ms added</b><span>One I/O buffer of latency between the tap and your output.</span></div></div>
+      <div class="card fact rv" style="--d:.08s"><span class="ic" style="--c:var(--blue)"><span class="sv" data-sv="wave"></span></span><div><b>No clicks</b><span>Every control glides. Switching rooms, plugins or profiles never jumps.</span></div></div>
       <div class="card fact rv" style="--d:.16s"><span class="ic" style="--c:var(--purple)"><span class="sv" data-sv="moon"></span></span><div><b>Silence costs nothing</b><span>When nothing plays, EQBar skips the signal chain entirely.</span></div></div>
     </div>
   </div>
 </section>
 
 <!-- ================= FOOTPRINT ================= -->
-<section class="sec alt" id="footprint">
+<section class="sec" id="quality">
   <div class="wrap">
     <div class="head rv">
-      <span class="eyebrow">Footprint</span>
-      <h2>Small enough to forget it's running</h2>
-      <p class="lead">Measured on an Apple M4 Pro at 96 kHz. Memory is the footprint Activity Monitor shows.</p>
+      <span class="eyebrow">Measured</span>
+      <h2>Clean sound, small footprint</h2>
+      <p class="lead">Measured on an Apple M4 Pro with the output at 96 kHz. Memory is the footprint Activity Monitor shows.</p>
     </div>
     <div class="stats">
-      <div class="card st rv"><b class="grad cnt" data-to="0.85" data-suf=" MB">0.85 MB</b><span>app size (1.7 MB universal)</span></div>
-      <div class="card st rv" style="--d:.05s"><b class="grad cnt" data-to="10" data-suf=" MB">10 MB</b><span>memory at idle</span></div>
-      <div class="card st rv" style="--d:.1s"><b class="grad cnt" data-to="22" data-pre="~" data-suf=" MB">~22 MB</b><span>with the menu open</span></div>
-      <div class="card st rv" style="--d:.15s"><b class="grad cnt" data-to="0.1" data-suf="%">0.1%</b><span>CPU when quiet</span></div>
-      <div class="card st rv" style="--d:.2s"><b class="grad cnt" data-to="0.5" data-suf="%">0.5%</b><span>CPU playing through the EQ</span></div>
+      <div class="card st rv"><b class="grad cnt" data-to="10" data-suf=" MB">10 MB</b><span>memory in the background</span></div>
+      <div class="card st rv" style="--d:.05s"><b class="grad cnt" data-to="11" data-suf=" MB">11 MB</b><span>with every effect on</span></div>
+      <div class="card st rv" style="--d:.1s"><b class="grad cnt" data-to="31" data-pre="~" data-suf=" MB">~31 MB</b><span>with the menu open</span></div>
+      <div class="card st rv" style="--d:.15s"><b class="grad cnt" data-to="0.3" data-suf="%">0.3%</b><span>of one CPU core, 10-band EQ playing</span></div>
+      <div class="card st rv" style="--d:.2s"><b class="grad cnt" data-to="1.3" data-suf="%">1.3%</b><span>of one core, every effect on</span></div>
       <div class="card st rv" style="--d:.25s"><b class="grad cnt" data-to="100" data-pre="~" data-suf=" ms">~100 ms</b><span>from launch to menu bar icon</span></div>
     </div>
     <div class="fp">
-      <div class="card rv" id="membars">
-        <h3>Memory by scenario</h3>
-        <p class="sub">From EQBar's built-in test run that drives every feature in turn.</p>
+      <div class="card rv">
+        <h3>Sound</h3>
+        <p class="sub">From EQBar's test suite and live runs on real outputs.</p>
+        <table class="qt"><tbody>
+          <tr><th>Everything off</th><td>Your sound, bit for bit</td></tr>
+          <tr><th>Limiter, pushed 6 dB too hard at 40 Hz</th><td>0.000% distortion</td></tr>
+          <tr><th>Crossfeed, any amount</th><td>Centre unchanged within 0.05 dB</td></tr>
+          <tr><th>Room at a normal amount</th><td>Tone within −0.7 to +1.1 dB</td></tr>
+          <tr><th>Muted app</th><td>Below −170 dB</td></tr>
+          <tr><th>Two outputs together</th><td>Handed over about 1 ms apart or less</td></tr>
+          <tr><th>Sample rates</th><td>44.1 to 768 kHz, 64-bit throughout</td></tr>
+        </tbody></table>
       </div>
       <div class="card rv" style="--d:.1s">
         <h3>What's left out</h3>
@@ -690,8 +758,8 @@ footer a:hover{color:var(--text)}
         <div class="nots"><span>Audio driver</span><span>Web view</span><span>Helper process</span><span>Account</span><span>Analytics</span><span>Third-party libraries</span></div>
         <div class="whys">
           <div>The menu is built when you open it and released when it closes.</div>
-          <div>Spatial rooms load only while spatial audio is on.</div>
-          <div>A space-efficient allocator and plain AppKit controls keep pages small.</div>
+          <div>Effects you don't use don't run.</div>
+          <div>EQBar never changes your output's format on its own, except to match devices playing together, and it puts that back.</div>
         </div>
       </div>
     </div>
@@ -699,24 +767,24 @@ footer a:hover{color:var(--text)}
 </section>
 
 <!-- ================= PRIVACY ================= -->
-<section class="sec" id="privacy">
+<section class="sec alt" id="privacy">
   <div class="wrap">
     <div class="head rv">
       <span class="eyebrow">Privacy</span>
       <h2>Two permissions, both explained</h2>
-      <p class="lead">Your audio is processed on your Mac. <b>Nothing is recorded or uploaded</b>, and there's no account, analytics or telemetry.</p>
+      <p class="lead">Your audio is processed on your Mac and <b>never uploaded</b>. EQBar records only when you press Record. There's no account, analytics or telemetry.</p>
     </div>
     <div class="pv">
       <div class="card rv"><span class="ic"><span class="sv" data-sv="wave"></span></span><span class="tag" style="float:right;--c:var(--brand)">Required</span><h3>System Audio Recording</h3><p>Lets EQBar tap the sound your Mac plays so it can process it. macOS asks on first launch.</p><div class="where">Privacy &amp; Security › Screen &amp; System Audio Recording</div></div>
       <div class="card rv" style="--d:.08s"><span class="ic" style="--c:var(--blue)"><span class="sv" data-sv="key"></span></span><span class="tag" style="float:right;--c:var(--blue)">Optional</span><h3>Accessibility</h3><p>Only used to see the volume and mute keys. EQBar ignores every other key. Turn volume keys off and it isn't needed.</p><div class="where">Privacy &amp; Security › Accessibility</div></div>
-      <div class="card rv" style="--d:.16s"><span class="ic" style="--c:var(--purple)"><span class="sv" data-sv="globe"></span></span><span class="tag" style="float:right;--c:var(--purple)">On demand</span><h3>Network</h3><p>Used only when you search AutoEQ, to download the profile index and the profile you pick from GitHub.</p><div class="where">raw.githubusercontent.com</div></div>
+      <div class="card rv" style="--d:.16s"><span class="ic" style="--c:var(--purple)"><span class="sv" data-sv="globe"></span></span><span class="tag" style="float:right;--c:var(--purple)">On demand</span><h3>Network</h3><p>Used only when you search for headphones, to download the profile index and the profile you pick from GitHub.</p><div class="where">raw.githubusercontent.com</div></div>
     </div>
-    <div class="band-note rv">Settings stay on your Mac in <code>~/Library/Application Support/EQBar/settings.json</code>. Settings › Permissions shows both permissions and opens the right page.</div>
+    <div class="band-note rv">Settings stay on your Mac in <code>~/Library/Application Support/EQBar/settings.json</code>. Settings from EQBar 1 carry over, and a copy of the old file is kept.</div>
   </div>
 </section>
 
 <!-- ================= INSTALL ================= -->
-<section class="sec alt" id="install">
+<section class="sec" id="install">
   <div class="wrap">
     <div class="head rv">
       <span class="eyebrow">Install</span>
@@ -726,8 +794,8 @@ footer a:hover{color:var(--text)}
     <div class="inst">
       <div class="card rv">
         <ol class="steps">
-          <li><span>Download <b>EQBar-1.0.0.zip</b> from the <a href="https://github.com/ZephyrSai/EQBar/releases/latest">latest release</a> and unzip it.</span></li>
-          <li><span>Move <b>EQBar.app</b> to your Applications folder.</span></li>
+          <li><span>Download <b>EQBar-2.0.0.zip</b> from the <a href="https://github.com/ZephyrSai/EQBar/releases/latest">latest release</a> and unzip it.</span></li>
+          <li><span>Move <b>EQBar.app</b> to your Applications folder. If you have EQBar 1, quit it first and replace it.</span></li>
           <li><span>Open it. The app isn't notarized yet, so macOS asks once:
             <ul><li><b>macOS 15 and later:</b> System Settings › Privacy &amp; Security › <b>Open Anyway</b></li><li><b>macOS 14:</b> Control-click the app, choose <b>Open</b>, then <b>Open</b> again</li><li>Or run <code>xattr -dr com.apple.quarantine /Applications/EQBar.app</code></li></ul></span></li>
           <li><span>Allow <b>System Audio Recording</b>, and <b>Accessibility</b> if you want the volume keys.</span></li>
@@ -737,14 +805,14 @@ footer a:hover{color:var(--text)}
       </div>
       <div class="rv" style="--d:.1s">
         <div class="term"><div class="tb"><i></i><i></i><i></i><span>Terminal</span></div><pre id="term"></pre></div>
-        <p class="note">Swift Package Manager only, no Xcode project. <code>scripts/test.sh</code> runs the DSP, parser and render tests.</p>
+        <p class="note">Swift Package Manager only, no Xcode project. <code>scripts/test.sh</code> runs the sound, settings and render tests.</p>
       </div>
     </div>
   </div>
 </section>
 
 <!-- ================= CREDITS ================= -->
-<section class="sec" id="credits">
+<section class="sec alt" id="credits">
   <div class="wrap">
     <div class="head rv">
       <span class="eyebrow">Credits</span>
@@ -752,15 +820,15 @@ footer a:hover{color:var(--text)}
       <p class="lead">EQBar is open source under the Apache License 2.0, and it wouldn't exist without these projects.</p>
     </div>
     <div class="cr">
-      <a class="card big rv" href="https://github.com/bitgapp/eqMac"><span class="ic" style="--c:var(--purple)"><span class="sv" data-sv="heart"></span></span><h3>eqMac</h3><p>EQBar is inspired by eqMac and rebuilds its feature set, Pro features included, as a lean native app. It reads eqMac's exported presets too. Thank you, Roman.</p><div class="rebuilt"><span>Expert EQ</span><span>Spatial rooms</span><span>Per-app volume</span><span>Audio Unit hosting</span><span>AutoEQ</span><span>Volume boost</span><span>Balance</span><span>eqMac presets</span></div><span class="who">Roman Kisil (Nodeful / Bitgapp) · Apache 2.0</span></a>
+      <a class="card big rv" href="https://github.com/bitgapp/eqMac"><span class="ic" style="--c:var(--purple)"><span class="sv" data-sv="heart"></span></span><h3>eqMac</h3><p>EQBar began as a native app inspired by eqMac, and it still reads eqMac's exported presets. Thank you, Roman.</p><div class="rebuilt"><span>Expert EQ</span><span>Per-app volume</span><span>Audio Unit hosting</span><span>Headphone correction</span><span>Volume boost</span><span>eqMac presets</span></div><span class="who">Roman Kisil (Nodeful / Bitgapp) · Apache 2.0</span></a>
       <a class="card rv" style="--d:.06s" href="https://github.com/jaakkopasanen/AutoEq"><span class="ic" style="--c:var(--blue)"><span class="sv" data-sv="phones"></span></span><h3>AutoEq</h3><p>Headphone measurements and correction profiles.</p><span class="who">Jaakko Pasanen · MIT</span></a>
-      <a class="card rv" style="--d:.12s" href="https://bs2b.sourceforge.net/"><span class="ic" style="--c:var(--brand)"><span class="sv" data-sv="width"></span></span><h3>bs2b</h3><p>The crossfeed design used for headphones.</p><span class="who">Boris Mikhaylov</span></a>
-      <a class="card rv" style="--d:.06s" href="https://www.w3.org/TR/audio-eq-cookbook/"><span class="ic" style="--c:var(--am)"><span class="sv" data-sv="eq"></span></span><h3>Audio EQ Cookbook</h3><p>The biquad filter formulas behind every band.</p><span class="who">Robert Bristow-Johnson</span></a>
-      <div class="card rv" style="--d:.12s"><span class="ic" style="--c:var(--or)"><span class="sv" data-sv="spatial"></span></span><h3>AUSpatialMixer</h3><p>Apple's spatial renderer, used for HRTF and rooms.</p><span class="who">Part of macOS</span></div>
+      <a class="card rv" style="--d:.12s" href="https://bs2b.sourceforge.net/"><span class="ic" style="--c:var(--brand)"><span class="sv" data-sv="width"></span></span><h3>bs2b</h3><p>The idea behind crossfeed for headphones.</p><span class="who">Boris Mikhaylov</span></a>
+      <a class="card rv" style="--d:.06s" href="https://www.w3.org/TR/audio-eq-cookbook/"><span class="ic" style="--c:var(--am)"><span class="sv" data-sv="eq"></span></span><h3>Audio EQ Cookbook</h3><p>The filter formulas behind every band.</p><span class="who">Robert Bristow-Johnson</span></a>
+      <a class="card rv" style="--d:.12s" href="https://ccrma.stanford.edu/~jos/pasp/"><span class="ic" style="--c:var(--or)"><span class="sv" data-sv="spatial"></span></span><h3>Physical Audio Signal Processing</h3><p>The feedback delay network theory behind the rooms.</p><span class="who">Julius O. Smith III, CCRMA</span></a>
     </div>
     <div class="final rv">
       <h2>Give your Mac better sound</h2>
-      <p class="lead" style="margin:0 auto">Free, open source and about a megabyte. Made by ZephyrSai.</p>
+      <p class="lead" style="margin:0 auto">Free, open source and under 2 MB to download. Made by ZephyrSai.</p>
       <div class="cta">
         <a class="btn pri" href="https://github.com/ZephyrSai/EQBar/releases/latest"><span class="sv" data-sv="down"></span>Download for Mac</a>
         <a class="btn" href="https://github.com/ZephyrSai/EQBar"><span class="sv" data-sv="code"></span>Star on GitHub</a>
@@ -769,6 +837,7 @@ footer a:hover{color:var(--text)}
     </div>
   </div>
 </section>
+
 </main>
 
 <footer>
@@ -810,6 +879,9 @@ const SV={
   globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   heart:'<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
   chat:'<path d="M4 5.5h16v10H9l-5 4z"/>',
+  bass:'<path d="M3 8c4 0 5 1 7 4s4 5 11 5"/><path d="M3 20h18"/><circle cx="6" cy="8.4" r="2.2" fill="currentColor"/>',
+  outs:'<rect x="3" y="4" width="8" height="16" rx="2"/><circle cx="7" cy="14" r="2"/><path d="M7 8h.01"/><rect x="14" y="8" width="7" height="12" rx="2"/><circle cx="17.5" cy="15.5" r="1.6"/>',
+  rec:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
   music:'<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
   video:'<rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3"/>',
   game:'<path d="M7 8h10a4.5 4.5 0 0 1 4.3 5.8l-.9 3a2.3 2.3 0 0 1-3.9.8L14.5 15h-5l-2 2.6a2.3 2.3 0 0 1-3.9-.8l-.9-3A4.5 4.5 0 0 1 7 8z"/><path d="M8 10.5v3M6.5 12h3"/>'
@@ -860,6 +932,7 @@ const FS=48000,LF=Math.log10(20),RF=3,FREQS=Array.from({length:200},(_,i)=>Math.
 function biquad(t,f,g,q){const A=Math.pow(10,g/40),w=2*Math.PI*f/FS,c=Math.cos(w),s=Math.sin(w),al=s/(2*q),sa=2*Math.sqrt(A)*al;let b0,b1,b2,a0,a1,a2;
   if(t==='LS'){b0=A*((A+1)-(A-1)*c+sa);b1=2*A*((A-1)-(A+1)*c);b2=A*((A+1)-(A-1)*c-sa);a0=(A+1)+(A-1)*c+sa;a1=-2*((A-1)+(A+1)*c);a2=(A+1)+(A-1)*c-sa}
   else if(t==='HS'){b0=A*((A+1)+(A-1)*c+sa);b1=-2*A*((A-1)+(A+1)*c);b2=A*((A+1)+(A-1)*c-sa);a0=(A+1)-(A-1)*c+sa;a1=2*((A-1)-(A+1)*c);a2=(A+1)-(A-1)*c-sa}
+  else if(t==='HP'){b0=(1+c)/2;b1=-(1+c);b2=(1+c)/2;a0=1+al;a1=-2*c;a2=1-al}
   else{b0=1+al*A;b1=-2*c;b2=1-al*A;a0=1+al/A;a1=-2*c;a2=1-al/A}
   return[b0/a0,b1/a0,b2/a0,a1/a0,a2/a0]}
 function magDB(k,f){const w=2*Math.PI*f/FS,c1=Math.cos(w),s1=Math.sin(w),c2=Math.cos(2*w),s2=Math.sin(2*w);
@@ -937,34 +1010,57 @@ const yOf=(db,H,range)=>H/2-db/range*(H/2-20);
   reset();once($('aeq'),play,.4);$('areplay').onclick=play;
 })();
 
-/* ================= SPATIAL ROOM ================= */
+/* ================= BASS CURVES (the app's own filters) ================= */
 (function(){
-  const ROOMS=[['Dry (no room)',0,0,0],['Small Room',400,250,.3],['Medium Room',500,320,.26],['Concert Hall',580,370,.4],['Cathedral',620,405,.55]];
-  const sv=$('rsv'),CX=320,CY=218,LX=320,LY=318,D=150;
+  const C={Air:[k=>[['LS',58,9.2*k,.58],['LS',30,2*k,.7071]],'Full lows with a gentle extra lift at the very bottom.'],
+    Deep:[k=>[['LS',68,11.8*k,.48]],'One wide, even lift for headphones that roll off early.'],
+    Punch:[k=>[['PK',36,1.4*k,2],['PK',47,-3.6*k,1.4],['LS',52,6.5*k,.71],['LS',80,5.8*k,.58]],'Tighter and drier: more kick, less boom.'],
+    Custom:[k=>[['LS',33,5*k,.65],['PK',60,4*k,.72],['PK',126,-2*k,.9]],'Shape the curve yourself: sub, punch and upper bass.']};
+  const names=Object.keys(C),W=1000,H=300,sv=$('bsv'),str=$('bstr'),lo=Math.log10(15),hi=Math.log10(500),F=Array.from({length:160},(_,i)=>Math.pow(10,lo+(hi-lo)*i/159));
+  const x=f=>(Math.log10(f)-lo)/(hi-lo)*W,y=d=>H-40-(d+3)/21*(H-60);let cur='Punch',auto=true,timer=null,cancel=null,shown=null;
+  sv.innerHTML=`<defs><linearGradient id="bg1" x1="0" x2="1"><stop offset="0" stop-color="#FF8A45"/><stop offset=".6" stop-color="#F2B84B"/><stop offset="1" stop-color="#2ED8A8"/></linearGradient><linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF8A45" stop-opacity=".32"/><stop offset="1" stop-color="#FF8A45" stop-opacity="0"/></linearGradient></defs>`
+    +[20,50,100,200].map(f=>`<line x1="${x(f)}" x2="${x(f)}" y1="0" y2="${H}" stroke="#2C2E34" stroke-width="1.5"/><text x="${x(f)+6}" y="${H-10}" fill="#6F727C" font-size="15">${f} Hz</text>`).join('')
+    +[0,6,12].map(d=>`<line x1="0" x2="${W}" y1="${y(d)}" y2="${y(d)}" stroke="${d?'#24262B':'#3A3D45'}" stroke-dasharray="${d?'4 6':''}"/><text x="${W-8}" y="${y(d)-6}" text-anchor="end" fill="#6F727C" font-size="14">${d?'+'+d:0} dB</text>`).join('')
+    +'<path id="barea" fill="url(#bg2)"/><path id="bline" fill="none" stroke="url(#bg1)" stroke-width="4" stroke-linejoin="round"/>';
+  const values=()=>{const ks=[['HP',10,0,.7071],...C[cur][0](str.value/100)].map(b=>biquad(...b));return F.map(f=>respAt(ks,f))};
+  function paint(v){shown=v;const d=v.map((g,i)=>`${i?'L':'M'}${x(F[i]).toFixed(1)},${y(g).toFixed(1)}`).join('');$('bline').setAttribute('d',d);$('barea').setAttribute('d',d+`L${W},${y(0)}L0,${y(0)}Z`)}
+  function go(n){cancel&&cancel();cur=n;$('bcurves').innerHTML=names.map(k=>`<button type="button" class="chipb${k===n?' on':''}">${k}</button>`).join('');$('bname').textContent=n;$('bsum').textContent=C[n][1];
+    const a=shown||values().map(()=>0),z=values();cancel=tween(650,e=>paint(a.map((g,i)=>g+(z[i]-g)*e)))}
+  $('bcurves').addEventListener('click',e=>{const b=e.target.closest('.chipb');if(!b)return;auto=false;go(b.textContent)});
+  str.addEventListener('input',()=>{auto=false;cancel&&cancel();$('bstrv').textContent=str.value+'%';paint(values())});
+  go('Punch');
+  onScreen(sv,()=>{if(!timer)timer=setInterval(()=>{if(auto)go(names[(names.indexOf(cur)+1)%names.length])},3200)},()=>{clearInterval(timer);timer=null});
+})();
+
+/* ================= SPACE ================= */
+(function(){
+  // name, drawn width and height, echo time in seconds
+  const ROOMS=[['Small Room',360,272,.36],['Medium Room',440,300,.65],['Large Room',520,330,1.05],['Medium Hall',560,350,1.5],['Large Hall',600,372,2.25],['Plate',410,345,1.38],['Medium Chamber',470,312,1.12],['Large Chamber',540,360,1.78],['Cathedral',622,392,3.25]];
+  const sv=$('rsv'),CX=320,LX=320,LY=318,D=150;
   sv.innerHTML=`<defs><radialGradient id="rf" cx=".5" cy=".75" r=".8"><stop offset="0" stop-color="#232733"/><stop offset="1" stop-color="#17191F"/></radialGradient></defs>
     <rect id="rwall" rx="18" fill="url(#rf)" stroke="#4C5263" stroke-width="3"/>
-    <g id="refl" fill="none" stroke="#9D82F7" stroke-width="2" stroke-dasharray="5 7"></g>
+    <g id="refl" fill="none" stroke="#9D82F7" stroke-width="2" stroke-dasharray="5 7"></g><g id="direct" stroke="#3D8BFF" stroke-width="3" stroke-linecap="round"></g>
     <g id="spkL"></g><g id="spkR"></g>
-    <g transform="translate(${LX},${LY})"><circle r="25" fill="#3A3F4D"/><circle r="25" fill="none" stroke="#5E6577" stroke-width="2"/><path d="M-29 4a29 29 0 0 1 58 0" fill="none" stroke="#C9CEDA" stroke-width="5" stroke-linecap="round"/><rect x="-35" y="-2" width="11" height="20" rx="4" fill="#C9CEDA"/><rect x="24" y="-2" width="11" height="20" rx="4" fill="#C9CEDA"/><path d="M-8 -30l8 -9 8 9" fill="none" stroke="#2ED8A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text y="56" text-anchor="middle" fill="#A9AFBD" font-size="16" font-weight="600">You</text></g>`;
+    <g transform="translate(${LX},${LY})"><circle r="25" fill="#3A3F4D"/><circle r="25" fill="none" stroke="#5E6577" stroke-width="2"/><path d="M-29 4a29 29 0 0 1 58 0" fill="none" stroke="#C9CEDA" stroke-width="5" stroke-linecap="round"/><rect x="-35" y="-2" width="11" height="20" rx="4" fill="#C9CEDA"/><rect x="24" y="-2" width="11" height="20" rx="4" fill="#C9CEDA"/><text y="56" text-anchor="middle" fill="#A9AFBD" font-size="16" font-weight="600">You</text></g>`;
   const spk=g=>{g.innerHTML=`<circle class="ring" r="70"/><circle class="ring" r="70" style="animation-delay:-.8s"/><circle class="ring" r="70" style="animation-delay:-1.6s"/><rect x="-17" y="-22" width="34" height="44" rx="8" fill="#3A3F4D" stroke="#6B7286" stroke-width="2"/><circle cy="6" r="10" fill="#22252D" stroke="#8C93A6" stroke-width="2"/><circle cy="-11" r="4" fill="#8C93A6"/>`};
   spk($('spkL'));spk($('spkR'));
-  const wall=$('rwall'),refl=$('refl'),ang=$('angle');let room=[...ROOMS[2]],angle=27,auto=true,idx=2,cancel=null,timer=null;
-  function draw(){const [n,w,h,amt]=room,a=angle*Math.PI/180,sx=D*Math.sin(a),sy=LY-D*Math.cos(a),S=[[LX-sx,sy],[LX+sx,sy]];
-    $('spkL').setAttribute('transform',`translate(${S[0][0].toFixed(1)},${sy.toFixed(1)})`);$('spkR').setAttribute('transform',`translate(${S[1][0].toFixed(1)},${sy.toFixed(1)})`);
-    const x0=CX-w/2,x1=CX+w/2,y0=CY-h/2;wall.setAttribute('x',x0);wall.setAttribute('y',y0);wall.setAttribute('width',Math.max(0,w));wall.setAttribute('height',Math.max(0,h));wall.setAttribute('opacity',w>40?1:0);
-    let p='';if(w>40){S.forEach(([x,y],k)=>{const wx=k?x1:x0,ix=2*wx-x,t=(wx-LX)/(ix-LX),py=LY+t*(y-LY);p+=`<path d="M${x},${y}L${wx},${py}L${LX},${LY}"/>`;
-      const iy=2*y0-y,t2=(y0-LY)/(iy-LY),px=LX+t2*(x-LX);p+=`<path d="M${x},${y}L${px},${y0}L${LX},${LY}"/>`})}
-    refl.innerHTML=p;refl.setAttribute('opacity',Math.min(.9,amt*1.7).toFixed(2));
-    $('rname').textContent=n;$('rinfo').textContent=(w>40?'HRTF · room '+Math.round(amt*100)+'%':'HRTF · dry');$('angv').textContent=Math.round(angle)+'°';
+  const wall=$('rwall'),refl=$('refl'),amt=$('amount'),wid=$('width');let idx=1,room=[...ROOMS[1]],amount=25,width=110,auto=true,cancel=null,timer=null;
+  function draw(){const [n,w,h,t60]=room,a=(12+26*(width-50)/110)*Math.PI/180,sx=D*Math.sin(a),sy=LY-D*Math.cos(a),P=[[LX-sx,sy],[LX+sx,sy]];
+    $('spkL').setAttribute('transform',`translate(${P[0][0].toFixed(1)},${sy.toFixed(1)})`);$('spkR').setAttribute('transform',`translate(${P[1][0].toFixed(1)},${sy.toFixed(1)})`);
+    $('direct').innerHTML=P.map(([x,y])=>`<line x1="${x.toFixed(1)}" y1="${(y+26).toFixed(1)}" x2="${LX+(x<LX?-14:14)}" y2="${LY-32}"/>`).join('');
+    const x0=CX-w/2,x1=CX+w/2,y0=410-h;wall.setAttribute('x',x0);wall.setAttribute('y',y0);wall.setAttribute('width',w);wall.setAttribute('height',h);
+    let p='';P.forEach(([x,y],k)=>{const wx=k?x1:x0,ix=2*wx-x,t=(wx-LX)/(ix-LX),py=LY+t*(y-LY);p+=`<path d="M${x},${y}L${wx},${py}L${LX},${LY}"/>`;
+      const iy=2*y0-y,t2=(y0-LY)/(iy-LY),px=LX+t2*(x-LX);p+=`<path d="M${x},${y}L${px},${y0}L${LX},${LY}"/>`});
+    refl.innerHTML=p;refl.setAttribute('opacity',amount?Math.min(1,.15+amount/70).toFixed(2):0);
+    $('rname').textContent=n;$('rinfo').textContent=amount?`${t60.toFixed(1)} s echo · ${Math.round(amount)}%`:'No room';$('amountv').textContent=Math.round(amount)+'%';$('widthv').textContent=Math.round(width)+'%';
     $('rooms').querySelectorAll('.chipb').forEach((b,i)=>b.classList.toggle('on',i===idx))}
-  $('rooms').innerHTML=ROOMS.map(r=>`<button type="button" class="chipb">${r[0].replace(' (no room)','')}</button>`).join('');
-  function go(i){cancel&&cancel();idx=i;const from=room.slice(),to=ROOMS[i];room=[to[0],from[1],from[2],from[3]];
-    cancel=tween(900,e=>{room=[to[0],from[1]+(to[1]-from[1])*e,from[2]+(to[2]-from[2])*e,from[3]+(to[3]-from[3])*e];draw()})}
+  $('rooms').innerHTML=ROOMS.map(r=>`<button type="button" class="chipb">${r[0]}</button>`).join('');
+  function go(i){cancel&&cancel();idx=i;const f=room.slice(),to=ROOMS[i];cancel=tween(900,e=>{room=[to[0],...[1,2,3].map(k=>f[k]+(to[k]-f[k])*e)];draw()})}
   $('rooms').addEventListener('click',e=>{const b=e.target.closest('.chipb');if(!b)return;auto=false;go([...b.parentNode.children].indexOf(b))});
-  ang.addEventListener('input',()=>{auto=false;angle=+ang.value;draw()});
+  amt.addEventListener('input',()=>{auto=false;amount=+amt.value;draw()});
+  wid.addEventListener('input',()=>{auto=false;width=+wid.value;draw()});
   draw();
-  onScreen(sv,()=>{sv.unpauseAnimations&&sv.unpauseAnimations();sv.closest('.screen').classList.remove('paused-anim');if(!timer)timer=setInterval(()=>{if(!auto)return;const n=idx%(ROOMS.length-1)+1;go(n);
-      const a0=angle,a1=n===4?40:27;tween(900,e=>{angle=a0+(a1-a0)*e;ang.value=angle;draw()})},2800)},
+  onScreen(sv,()=>{sv.unpauseAnimations&&sv.unpauseAnimations();sv.closest('.screen').classList.remove('paused-anim');if(!timer)timer=setInterval(()=>{if(auto)go((idx+1)%ROOMS.length)},2800)},
     ()=>{sv.closest('.screen').classList.add('paused-anim');clearInterval(timer);timer=null});
 })();
 
@@ -1001,20 +1097,10 @@ function hdrag(t,max,set){t.addEventListener('pointerdown',e=>{t.setPointerCaptu
   onScreen(keys,()=>{if(!timer)timer=setInterval(()=>{if(!auto)return;if(!q.length)q=SEQ.slice();const k=q.shift();if(k!=='pause')press(k)},330)},()=>{clearInterval(timer);timer=null});
 })();
 
-/* ================= OUTPUT FORMAT ================= */
-(function(){
-  const F=[['2 ch 16-bit Integer 44.1 kHz','CD'],['2 ch 24-bit Integer 44.1 kHz',''],['2 ch 24-bit Integer 48.0 kHz','default'],['2 ch 24-bit Integer 88.2 kHz',''],['2 ch 24-bit Integer 96.0 kHz','hi-res'],['2 ch 32-bit Float 96.0 kHz','']];
-  const m=$('fmenu');m.innerHTML=F.map(f=>`<div>${f[0]}${f[1]?`<small>${f[1]}</small>`:''}</div>`).join('');const items=[...m.children];let sel=2,hi=2,auto=true;
-  function draw(){items.forEach((e,i)=>{e.classList.toggle('ck',i===sel);e.classList.toggle('hi',i===hi)});$('fsel').textContent=F[sel][0]}
-  m.addEventListener('click',e=>{const d=e.target.closest('div');if(!d||d===m)return;auto=false;sel=hi=items.indexOf(d);draw()});
-  draw();
-  once(m,()=>{const run=(i,stop)=>{if(!auto)return;hi=i;draw();if(i<stop)setTimeout(()=>run(i+1,stop),380);else setTimeout(()=>{if(auto){sel=i;draw()}},380)};setTimeout(()=>run(2,4),600)},.6);
-})();
-
 /* ================= PIPELINE ================= */
 (function(){
   const sv=$('psv'),APPS=[['music','Music','#F2475C'],['globe','Browser','#3F8CE8'],['video','Video call','#2ED8A8'],['game','Game','#9D82F7']];
-  const ST=[['Preamp','headroom for boosts'],['Plugins','your Audio Units'],['Equalizer','up to 64 bands'],['Spatial','HRTF and rooms'],['Crossfeed','bs2b'],['Stereo width','mid/side'],['Volume','boost to +12 dB'],['Limiter','stops clipping']];
+  const ST=[['App mixer','level and EQ per app'],['Plugins','your Audio Units'],['Equalizer','and bass curve'],['Character','warmth, clarity, tube'],['Stereo','voice, width, crossfeed'],['Loudness','even level, night mode'],['Room','then headphone correction'],['Limiter','stops clipping']];
   let s=`<defs><linearGradient id="wg" x1="0" x2="1"><stop offset="0" stop-color="#8C6CF5"/><stop offset=".5" stop-color="#3F8CE8"/><stop offset="1" stop-color="#2ED8A8"/></linearGradient></defs>`;
   const tap=[268,150,180,170],rk=[520,40,390,400],out=[990,140,210,180],ty=tap[1]+tap[3]/2;
   // wires
@@ -1023,13 +1109,13 @@ function hdrag(t,max,set){t.addEventListener('pointerdown',e=>{t.setPointerCaptu
   // apps
   APPS.forEach((a,i)=>{const y=40+i*104;s+=`<g transform="translate(0,${y})"><rect class="nodebox" width="200" height="76" rx="16"/><rect x="14" y="16" width="44" height="44" rx="12" fill="${a[2]}"/><g transform="translate(24,26)" color="#fff">${svg(a[0],' width="24" height="24"')}</g><text class="t1" x="72" y="36" font-size="18">${a[1]}</text><text class="t2" x="72" y="58" font-size="14">playing</text></g>`});
   // tap
-  s+=`<g><rect class="nodebox" x="${tap[0]}" y="${tap[1]}" width="${tap[2]}" height="${tap[3]}" rx="20" style="stroke:url(#wg);stroke-width:2.5"/><text class="t1" x="${tap[0]+tap[2]/2}" y="${tap[1]+42}" text-anchor="middle" font-size="19">Process tap</text><line x1="${tap[0]}" x2="${tap[0]+tap[2]}" y1="${ty}" y2="${ty}" stroke="url(#wg)" stroke-width="3" opacity=".7"/><text class="t2" x="${tap[0]+tap[2]/2}" y="${tap[1]+122}" text-anchor="middle" font-size="14">captures the mix</text><text class="t2" x="${tap[0]+tap[2]/2}" y="${tap[1]+142}" text-anchor="middle" font-size="14">and mutes the original</text></g>`;
+  s+=`<g><rect class="nodebox" x="${tap[0]}" y="${tap[1]}" width="${tap[2]}" height="${tap[3]}" rx="20" style="stroke:url(#wg);stroke-width:2.5"/><text class="t1" x="${tap[0]+tap[2]/2}" y="${tap[1]+42}" text-anchor="middle" font-size="19">Process taps</text><line x1="${tap[0]}" x2="${tap[0]+tap[2]}" y1="${ty}" y2="${ty}" stroke="url(#wg)" stroke-width="3" opacity=".7"/><text class="t2" x="${tap[0]+tap[2]/2}" y="${tap[1]+122}" text-anchor="middle" font-size="14">capture the sound</text><text class="t2" x="${tap[0]+tap[2]/2}" y="${tap[1]+142}" text-anchor="middle" font-size="14">and mute the original</text></g>`;
   // rack
   s+=`<rect class="nodebox" x="${rk[0]-14}" y="${rk[1]-12}" width="${rk[2]+28}" height="${rk[3]+24}" rx="22"/><text class="t2" x="${rk[0]+rk[2]+10}" y="${rk[1]-22}" text-anchor="end" font-size="13" font-weight="700" letter-spacing="2">EQBAR SIGNAL CHAIN</text>`;
   ST.forEach((t,i)=>{const y=rk[1]+i*50;s+=`<g class="prow" style="--i:${i}"><rect x="${rk[0]+16}" y="${y}" width="${rk[2]-16}" height="42" rx="11"/><circle cx="${rk[0]+40}" cy="${y+21}" r="13"/><text class="num" x="${rk[0]+40}" y="${y+26}" text-anchor="middle" font-size="13">${i+1}</text><text class="t1" x="${rk[0]+64}" y="${y+27}" font-size="17">${t[0]}</text><text class="t2" x="${rk[0]+rk[2]-12}" y="${y+27}" text-anchor="end" font-size="14">${t[1]}</text></g>`});
   s+=`<path class="wire hot" d="M522,${rk[1]-12} L522,${rk[1]+rk[3]+2} L910,${rk[1]+rk[3]+2}" opacity=".9"/>`;
   // output
-  s+=`<g><rect class="nodebox" x="${out[0]}" y="${out[1]}" width="${out[2]}" height="${out[3]}" rx="20" style="stroke:url(#wg);stroke-width:2.5"/><g transform="translate(${out[0]+out[2]/2-22},${out[1]+24})" color="#3F8CE8">${svg('phones',' width="44" height="44"')}</g><text class="t1" x="${out[0]+out[2]/2}" y="${out[1]+108}" text-anchor="middle" font-size="19">Your output</text><text class="t2" x="${out[0]+out[2]/2}" y="${out[1]+132}" text-anchor="middle" font-size="14">headphones, speakers</text><text class="t2" x="${out[0]+out[2]/2}" y="${out[1]+152}" text-anchor="middle" font-size="14">or an HDMI display</text></g>`;
+  s+=`<g><rect class="nodebox" x="${out[0]}" y="${out[1]}" width="${out[2]}" height="${out[3]}" rx="20" style="stroke:url(#wg);stroke-width:2.5"/><g transform="translate(${out[0]+out[2]/2-22},${out[1]+24})" color="#3F8CE8">${svg('phones',' width="44" height="44"')}</g><text class="t1" x="${out[0]+out[2]/2}" y="${out[1]+108}" text-anchor="middle" font-size="19">Your outputs</text><text class="t2" x="${out[0]+out[2]/2}" y="${out[1]+132}" text-anchor="middle" font-size="14">headphones, speakers</text><text class="t2" x="${out[0]+out[2]/2}" y="${out[1]+152}" text-anchor="middle" font-size="14">or an HDMI display</text></g>`;
   // packets: one motion path per app, from the app through the tap, down the chain, to the output
   APPS.forEach((a,i)=>{const cy=40+i*104+38,p=`M200,${cy} C240,${cy} 236,${ty} ${tap[0]},${ty} L${tap[0]+tap[2]},${ty} C${tap[0]+tap[2]+46},${ty} 476,${rk[1]-12} 522,${rk[1]-12} L522,${rk[1]+rk[3]+2} L910,${rk[1]+rk[3]+2} C955,${rk[1]+rk[3]+2} 950,${out[1]+out[3]/2} ${out[0]},${out[1]+out[3]/2}`;
     for(let k=0;k<4;k++)s+=`<circle r="6" fill="${a[2]}" opacity=".95"><animateMotion dur="5.2s" begin="${-(k*1.3+i*.33).toFixed(2)}s" repeatCount="indefinite" path="${p}"/></circle>`});
@@ -1037,16 +1123,9 @@ function hdrag(t,max,set){t.addEventListener('pointerdown',e=>{t.setPointerCaptu
   onScreen(sv,()=>{sv.unpauseAnimations&&sv.unpauseAnimations();sv.classList.remove('paused-anim')},()=>{sv.pauseAnimations&&sv.pauseAnimations();sv.classList.add('paused-anim')},0);
 })();
 
-/* ================= MEMORY BARS (EQBAR_MEMTEST run, Apple M4 Pro) ================= */
-(function(){
-  const M=[['Idle',10.0],['Menu open',22.9],['Menu closed again',20.7],['Per-app tap added',22.9],['AutoEQ profile applied',22.5],['After 15 open/close cycles',25.0],['Spatial on, headphones',37.8,1],['Spatial, cathedral room',59.9,1]];
-  const box=$('membars');box.insertAdjacentHTML('beforeend',M.map((m,i)=>`<div class="mb${m[2]?' hi':''}" style="--d:${i*.08}s"><span>${m[0]}</span><div class="t"><i data-w="${m[1]/64*100}"></i></div><b>${m[1].toFixed(1)} MB</b></div>`).join('')+'<p class="note">Orange rows load Apple\'s spatial renderer. Turning spatial audio off returns to about 22 MB.</p>');
-  once(box,()=>box.querySelectorAll('.t i').forEach(i=>i.style.width=i.dataset.w+'%'),.3);
-})();
-
 /* ================= TERMINAL ================= */
 (function(){
-  const L=[['p','git clone https://github.com/ZephyrSai/EQBar.git'],['p','cd EQBar'],['p','scripts/build-app.sh'],['o','Build complete!'],['o','Built build/EQBar.app (844K, binary 836K)'],['p','open build/EQBar.app'],['k','EQBar is in your menu bar.']];
+  const L=[['p','git clone https://github.com/ZephyrSai/EQBar.git'],['p','cd EQBar'],['p','scripts/build-app.sh'],['o','Build complete!'],['o','Built build/EQBar.app (1.9M, binary 1.4M)'],['p','open build/EQBar.app'],['k','EQBar is in your menu bar.']];
   const pre=$('term');let html='';
   function line(i){if(i>=L.length){pre.innerHTML=html+'<span class="p">$ </span><span class="cur"></span>';return}const [t,txt]=L[i];
     if(t!=='p'){html+=`<span class="${t}">${txt}</span>\n`;pre.innerHTML=html;return setTimeout(()=>line(i+1),350)}
