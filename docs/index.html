@@ -465,7 +465,7 @@ footer a:hover{color:var(--text)}
     <div class="hv rv" style="--d:.2s" id="hv">
       <div class="mbar" data-depth="-3"><span class="l"><b>Music</b><span>File</span><span>Edit</span><span>View</span><span>Window</span></span><span class="me"><span class="sv" data-sv="eq"></span></span><span class="sv" data-sv="wifi"></span><span class="sv" data-sv="batt"></span><span class="clock" id="clock">Tue 10:42</span></div>
       <div class="panel" data-depth="9"><img class="shot td" src="img/equalizer-dark.png" width="752" height="1174" alt="The EQBar menu: a 10-band equalizer over a live spectrum, with a headphone correction below"><img class="shot tl" src="img/equalizer-light.png" width="752" height="1174" alt="The EQBar menu: a 10-band equalizer over a live spectrum, with a headphone correction below"></div>
-      <div data-depth="-18" style="position:absolute;left:-34px;top:150px"><div class="fchip float"><span class="ic"><span class="sv" data-sv="mem"></span></span><div><b>10 MB</b><span>of memory</span></div></div></div>
+      <div data-depth="-18" style="position:absolute;left:-34px;top:150px"><div class="fchip float"><span class="ic"><span class="sv" data-sv="mem"></span></span><div><b>30 MB</b><span>with the menu open</span></div></div></div>
       <div data-depth="16" style="position:absolute;left:-50px;top:350px"><div class="fchip float" style="animation-delay:-2.3s"><span class="ic" style="--c:var(--blue)"><span class="sv" data-sv="cpu"></span></span><div><b>1.3% CPU</b><span>all effects on</span></div></div></div>
       <div data-depth="-10" style="position:absolute;left:-44px;top:530px"><div class="fchip float" style="animation-delay:-4.6s"><span class="ic" style="--c:var(--or)"><span class="sv" data-sv="spk"></span></span><div><b>+12 dB</b><span>volume boost</span></div></div></div>
     </div>
@@ -731,9 +731,9 @@ footer a:hover{color:var(--text)}
       <p class="lead">Measured on an Apple M4 Pro with the output at 96 kHz. Memory is the footprint Activity Monitor shows.</p>
     </div>
     <div class="stats">
-      <div class="card st rv"><b class="grad cnt" data-to="10" data-suf=" MB">10 MB</b><span>memory in the background</span></div>
-      <div class="card st rv" style="--d:.05s"><b class="grad cnt" data-to="11" data-suf=" MB">11 MB</b><span>with every effect on</span></div>
-      <div class="card st rv" style="--d:.1s"><b class="grad cnt" data-to="31" data-pre="~" data-suf=" MB">~31 MB</b><span>with the menu open</span></div>
+      <div class="card st rv"><b class="grad cnt" data-to="11" data-suf=" MB">11 MB</b><span>of memory after launch, every effect on</span></div>
+      <div class="card st rv" style="--d:.05s"><b class="grad cnt" data-to="28" data-pre="~" data-suf=" MB">~28 MB</b><span>once you’ve used the menu</span></div>
+      <div class="card st rv" style="--d:.1s"><b class="grad cnt" data-to="30" data-pre="~" data-suf=" MB">~30 MB</b><span>with the menu open</span></div>
       <div class="card st rv" style="--d:.15s"><b class="grad cnt" data-to="0.3" data-suf="%">0.3%</b><span>of one CPU core, 10-band EQ playing</span></div>
       <div class="card st rv" style="--d:.2s"><b class="grad cnt" data-to="1.3" data-suf="%">1.3%</b><span>of one core, every effect on</span></div>
       <div class="card st rv" style="--d:.25s"><b class="grad cnt" data-to="100" data-pre="~" data-suf=" ms">~100 ms</b><span>from launch to menu bar icon</span></div>
@@ -748,7 +748,7 @@ footer a:hover{color:var(--text)}
           <tr><th>Crossfeed, any amount</th><td>Centre unchanged within 0.05 dB</td></tr>
           <tr><th>Room at a normal amount</th><td>Tone within −0.7 to +1.1 dB</td></tr>
           <tr><th>Muted app</th><td>Below −170 dB</td></tr>
-          <tr><th>Two outputs together</th><td>Handed over about 1 ms apart or less</td></tr>
+          <tr><th>Two outputs together</th><td>Handed over within 2 ms of each other</td></tr>
           <tr><th>Sample rates</th><td>44.1 to 768 kHz, 64-bit throughout</td></tr>
         </tbody></table>
       </div>

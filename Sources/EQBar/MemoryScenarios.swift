@@ -105,6 +105,16 @@ enum MemoryScenarios {
         steps = [("idle", {}, hold),
                  ("popover open EQ", { popover = hooks.openPopover() }, hold),
                  ("popover closed", { popover = nil; hooks.closePopover() }, hold)]
+      case let list where list.hasPrefix("pages:"):          // e.g. pages:equalizer/fine,space — each held open for a while
+        steps = [("menu open", { popover = hooks.openPopover() }, 3)]
+        for name in list.dropFirst(6).split(separator: ",").map(String.init) {
+          let parts = name.split(separator: "/").map(String.init)
+          steps.append((name, {
+            if parts.count > 1, let mode = EQMode(rawValue: parts[1]) { controller.updateSound { $0.eq.mode = mode } }
+            if let page = Page.allCases.first(where: { $0.title.lowercased() == parts[0] }) { popover?.show(page) }
+          }, hold))
+        }
+        steps.append(("menu closed", { popover = nil; hooks.closePopover() }, hold))
       case "autoeq-quick":
         steps = [("idle", {}, 1.5),
                  ("popover open EQ", { popover = hooks.openPopover() }, 2.5),

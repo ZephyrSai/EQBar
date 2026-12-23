@@ -13,9 +13,10 @@ Measured on an Apple M4 Pro with the output at 96 kHz. Memory is what Activity M
 | | |
 |---|---|
 | Download | 1.8 MB (universal) |
-| Memory in the background | 10 MB, 11 MB with every effect on |
-| Memory with the menu open | about 31 MB |
-| CPU, nothing playing | 0.0% |
+| Memory after launch | 10 MB, 11 MB with every effect on |
+| Memory with the menu open | about 30 MB, plus about 100 MB for a second or two when a page makes the menu taller (macOS uses it for the resize) |
+| Memory after the menu has been used | about 28 MB |
+| CPU, nothing playing | 0.1% or less |
 | CPU, 10-band equalizer playing | 0.3% |
 | CPU, every effect on with the cathedral room | 1.3% |
 | Launch to menu bar icon | about 100 ms |
