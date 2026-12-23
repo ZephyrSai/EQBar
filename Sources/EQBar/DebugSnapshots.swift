@@ -108,6 +108,11 @@ enum DebugSnapshots {
       }
       capture(0)
     }
+    if ProcessInfo.processInfo.environment["EQBAR_HOLD"] != nil {
+      // Just keep one page open with moving levels, for measuring memory and CPU. Taking pictures would skew both.
+      steps.first { $0.name == ProcessInfo.processInfo.environment["EQBAR_HOLD"] }?.action(menu)
+      return true
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { run(0) }
     return true
   }

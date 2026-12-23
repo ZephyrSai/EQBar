@@ -88,12 +88,12 @@ enum MemoryScenarios {
       }, 3),
       ("plugin removed", { for plugin in controller.settings.plugins { controller.removePlugin(id: plugin.id) } }, 3)
     ]
-    for cycle in 1...15 {
+    for cycle in 1...8 {
       steps.append(("menu open/close \(cycle)", {
         let vc = hooks.openPopover()
         vc?.show(Page.allCases[cycle % 6])
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { hooks.closePopover() }
-      }, 2.6))
+      }, 1.8))
     }
     steps.append(("restore settings", { controller.update { $0 = original }; controller.scheduleRebuild(after: 0) }, 3))
     steps.append(("final idle", {}, 3))

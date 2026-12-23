@@ -10,6 +10,8 @@ final class SpectrumView: NSView {
   private var analyzer: SpectrumAnalyzer?
   private var timer: Timer?
   private var lastWritten: Int64 = -1
+  private let bars = BarsView()
+  private let front = FrontView()
   private let curveFrequencies = EQMath.logFrequencies(count: 140)
   private var curve: [Double] = []
   private var total: [Double] = []
@@ -25,6 +27,15 @@ final class SpectrumView: NSView {
     translatesAutoresizingMaskIntoConstraints = false
     heightAnchor.constraint(equalToConstant: height).isActive = true
     UI.fill(self)
+    wantsLayer = true
+    layer?.cornerRadius = 9
+    layer?.masksToBounds = true
+    front.content = { [weak self] in self?.drawFront() }
+    for view in [bars, front] {
+      view.autoresizingMask = [.width, .height]
+      view.frame = bounds
+      addSubview(view)
+    }
     setAccessibilityElement(true)
     setAccessibilityRole(.image)
     setAccessibilityLabel("Tone curve and spectrum")
@@ -37,6 +48,9 @@ final class SpectrumView: NSView {
     super.viewDidMoveToWindow()
     window == nil ? stop() : start()
   }
+
+  /// The graph handles the mouse itself, not the views inside it.
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
   private func start() {
     guard showsSpectrum, timer == nil else { return }
@@ -62,7 +76,7 @@ final class SpectrumView: NSView {
     } else {
       analyzer.decay()
     }
-    needsDisplay = true
+    bars.show(analyzer.levels)
   }
 
   func refreshCurve() {
@@ -72,7 +86,7 @@ final class SpectrumView: NSView {
     bands = eq.mode == .expert && eq.enabled ? eq.expert.filter(\.enabled) : []
     if active == nil { rangeDB = min(30, max(15, ((curve + total).map(abs).max() ?? 0) + 2)) }     // not while dragging
     toolTip = eq.mode == .expert ? "Drag a band to move it, scroll over it to change its width, double-click to add one" : nil
-    needsDisplay = true
+    front.needsDisplay = true
   }
 
   // MARK: Geometry
@@ -105,7 +119,7 @@ final class SpectrumView: NSView {
       active = new.id
       controller.updateEQ { $0.expert.append(new) }
     }
-    needsDisplay = true
+    front.needsDisplay = true
   }
 
   override func mouseDragged(with event: NSEvent) {
@@ -135,24 +149,10 @@ final class SpectrumView: NSView {
     return path
   }
 
-  override func draw(_ dirtyRect: NSRect) {
-    let background = NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9)
-    NSColor.labelColor.withAlphaComponent(0.06).setFill()
-    background.fill()
-    background.addClip()
-
+  private func drawFront() {
     NSColor.labelColor.withAlphaComponent(0.08).setFill()
     for f in [100.0, 1000, 10_000] { NSRect(x: x(f), y: 0, width: 1, height: bounds.height).fill() }
     NSRect(x: 0, y: y(0), width: bounds.width, height: 1).fill()
-    if let levels = analyzer?.levels, !levels.isEmpty {
-      let width = bounds.width / CGFloat(levels.count)
-      NSColor.controlAccentColor.withAlphaComponent(0.28).setFill()
-      for (i, level) in levels.enumerated() {
-        let height = CGFloat((Double(level) + 90) / 90) * bounds.height
-        guard height > 0.5 else { continue }
-        NSRect(x: CGFloat(i) * width + 0.5, y: 0, width: max(1, width - 1), height: height).fill()
-      }
-    }
 
     let small: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 8), .foregroundColor: NSColor.secondaryLabelColor]
     for (f, text) in [(100.0, "100"), (1000, "1k"), (10_000, "10k")] {
@@ -346,6 +346,7 @@ final class MeterView: NSView {
   private let controller: EQBarController
   private var timer: Timer?
   private var left: CGFloat = 0, right: CGFloat = 0, limiting: CGFloat = 0
+  private let tracks = [CALayer(), CALayer()]
 
   init(controller: EQBarController) {
     self.controller = controller
@@ -353,6 +354,17 @@ final class MeterView: NSView {
     heightAnchor.constraint(equalToConstant: 7).isActive = true
     UI.fill(self)
     toolTip = "Level, left and right. Orange means the limiter is holding back peaks."
+    layerContentsRedrawPolicy = .never
+    wantsLayer = true
+    for track in tracks {
+      track.cornerRadius = 1.5
+      track.masksToBounds = true
+      for part in [CALayer(), CALayer()] {
+        part.actions = ["bounds": NSNull(), "position": NSNull(), "backgroundColor": NSNull()]
+        track.addSublayer(part)
+      }
+      layer?.addSublayer(track)
+    }
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -373,9 +385,32 @@ final class MeterView: NSView {
     let new = (scaled(m?.outputPeakLeft ?? 0), scaled(m?.outputPeakRight ?? 0), CGFloat(min(12, m?.reduction ?? 0)) / 12)
     guard abs(new.0 - left) + abs(new.1 - right) + abs(new.2 - limiting) > 0.002 else { return }
     (left, right, limiting) = new
-    needsDisplay = true
+    place()
   }
 
+  private func place() {
+    for (track, (row, level)) in zip(tracks, [(CGFloat(4), left), (0, right)]) {
+      track.frame = CGRect(x: 0, y: row, width: bounds.width, height: 3)
+      track.sublayers?[0].frame = CGRect(x: 0, y: 0, width: bounds.width * level, height: 3)
+      let orange = limiting > 0.01 ? bounds.width * 0.3 * limiting : 0
+      track.sublayers?[1].frame = CGRect(x: bounds.width - orange, y: 0, width: orange, height: 3)
+    }
+  }
+
+  private func colours() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      for track in tracks {
+        track.backgroundColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor
+        track.sublayers?[0].backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
+        track.sublayers?[1].backgroundColor = NSColor.systemOrange.cgColor
+      }
+    }
+  }
+
+  override func layout() { super.layout(); place(); colours() }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); colours() }
+
+  /// Only for pictures of the menu; on screen the layers show themselves.
   override func draw(_ dirtyRect: NSRect) {
     for (row, level) in [(CGFloat(4), left), (0, right)] {
       let track = NSRect(x: 0, y: row, width: bounds.width, height: 3)
@@ -393,6 +428,63 @@ final class MeterView: NSView {
       NSGraphicsContext.restoreGraphicsState()
     }
   }
+}
+
+/// Spectrum bars as one shape. A view that redraws itself 30 times a second makes macOS set aside
+/// about 100 MB of graphics memory for the app; moving a layer costs next to nothing.
+private final class BarsView: NSView {
+  private let shape = CAShapeLayer()
+  private var levels: [Float] = []
+
+  init() {
+    super.init(frame: .zero)
+    layerContentsRedrawPolicy = .never
+    layer = shape
+    wantsLayer = true
+    shape.actions = ["path": NSNull(), "fillColor": NSNull(), "backgroundColor": NSNull()]
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  func show(_ new: [Float]) {
+    guard new != levels || shape.path == nil else { return }
+    levels = new
+    shape.path = path()
+  }
+
+  private func path() -> CGPath {
+    let path = CGMutablePath(), width = bounds.width / CGFloat(max(1, levels.count))
+    for (i, level) in levels.enumerated() {
+      let height = CGFloat((Double(level) + 90) / 90) * bounds.height
+      if height > 0.5 { path.addRect(CGRect(x: CGFloat(i) * width + 0.5, y: 0, width: max(1, width - 1), height: height)) }
+    }
+    return path
+  }
+
+  private func colours() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      shape.fillColor = NSColor.controlAccentColor.withAlphaComponent(0.28).cgColor
+      shape.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+    }
+  }
+
+  override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); colours() }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); colours() }
+
+  /// Only for pictures of the menu; on screen the layer shows itself.
+  override func draw(_ dirtyRect: NSRect) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    NSColor.labelColor.withAlphaComponent(0.06).setFill()
+    NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+    NSColor.controlAccentColor.withAlphaComponent(0.28).setFill()
+    context.addPath(path())
+    context.fillPath()
+  }
+}
+
+private final class FrontView: NSView {
+  var content: (() -> Void)?
+  override func draw(_ dirtyRect: NSRect) { content?() }
 }
 
 /// Seen from above: you, two speakers as far apart as Width says, sound crossing over, and the room around you.
