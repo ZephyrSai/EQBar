@@ -303,6 +303,15 @@ private func level(_ x: [Float]) -> Float { Float(rms(x.map(Double.init))) }
     #expect((render(context, inputs: [quiet], frames: 4800)[0].map(abs).max() ?? 1) < 1e-6)
   }
 
+  @Test(arguments: [Float.nan, .infinity, -.infinity, 3e38], 0..<4)
+  func anImpulseWithBadNumbersInAnyPathIsRefused(bad: Float, path: Int) {
+    var paths = [[Float]](repeating: [Float](repeating: 0, count: 256), count: 4)
+    paths[0][0] = 0.01
+    paths[3][0] = 0.01
+    paths[path][40] = bad
+    #expect(throws: ImpulseError.self) { _ = try ImpulseResponse(responses: paths, sampleRate: rate) }
+  }
+
   @Test func addingAnImpulseResponseDipsInsteadOfClicking() throws {
     let context = makeContext(), n = 512
     var impulse = [Float](repeating: 0, count: 4000)

@@ -6,12 +6,14 @@ public enum ImpulseError: Error, CustomStringConvertible {
   case unreadable(String)
   case channels(Int)
   case silent
+  case damaged
 
   public var description: String {
     switch self {
     case .unreadable(let name): return "Couldn't read “\(name)”. Use a WAV, AIFF, FLAC or CAF file."
     case .channels(let n): return "Impulse responses need 1, 2 or 4 channels; this one has \(n)."
     case .silent: return "This impulse response is silent."
+    case .damaged: return "This impulse response is damaged: some of its samples aren't usable numbers."
     }
   }
 }
@@ -44,6 +46,8 @@ public final class ImpulseResponse {
   init(responses: [[Float]], sampleRate: Double) throws {
     var responses = responses
     let length = responses.map(\.count).min() ?? 0
+    // One bad sample in any path would stay in the convolver and silence everything. 1e6 is +120 dB.
+    guard responses.allSatisfy({ $0.allSatisfy { abs($0) <= 1e6 } }) else { throw ImpulseError.damaged }
     let gain = Self.levelGain(responses, sampleRate: sampleRate)
     guard length > 0, gain.isFinite else { throw ImpulseError.silent }
     for i in responses.indices { responses[i] = responses[i].prefix(length).map { $0 * Float(gain) } }
