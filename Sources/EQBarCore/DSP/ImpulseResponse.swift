@@ -82,7 +82,7 @@ public final class ImpulseResponse {
     return power > 1e-12 ? 1 / sqrt(power / count) : .infinity
   }
 
-  private static func resample(_ samples: [Float], from: Double, to: Double) throws -> [Float] {
+  static func resample(_ samples: [Float], from: Double, to: Double) throws -> [Float] {
     guard let inFormat = AVAudioFormat(standardFormatWithSampleRate: from, channels: 1),
           let outFormat = AVAudioFormat(standardFormatWithSampleRate: to, channels: 1),
           let converter = AVAudioConverter(from: inFormat, to: outFormat),

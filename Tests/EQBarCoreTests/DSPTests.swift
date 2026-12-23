@@ -296,6 +296,21 @@ private func level(_ x: [Float]) -> Float { Float(rms(x.map(Double.init))) }
     #expect(abs(decibels(amplitude(of: 1000, in: left(out[24_000...]), rate: 96_000) / 0.3)) < 0.5)
   }
 
+  /// A file recorded at another sample rate must sound the same, even when its very first sample is the loudest.
+  @Test(arguments: [(44_100.0, 48_000.0), (44_100, 96_000), (96_000, 48_000), (48_000, 192_000)])
+  func resamplingAnImpulseKeepsItsTone(_ rates: (from: Double, to: Double)) throws {
+    var click = [Float](repeating: 0, count: 2000)
+    click[0] = 1
+    let response = try ImpulseResponse.resample(click, from: rates.from, to: rates.to)
+    func level(_ f: Double) -> Double {
+      let w = 2 * Double.pi * f / rates.to
+      let (re, im) = response.enumerated().reduce((0.0, 0.0)) { ($0.0 + Double($1.element) * cos(w * Double($1.offset)), $0.1 + Double($1.element) * sin(w * Double($1.offset))) }
+      return 10 * log10(re * re + im * im)
+    }
+    let reference = level(1000)
+    for f in [30.0, 100, 300, 3000, 10_000, 16_000] { #expect(abs(level(f) - reference) < 0.05, "\(f) Hz: \(level(f) - reference) dB") }
+  }
+
   @Test func badFilesAreRefusedWithAReason() throws {
     #expect(throws: ImpulseError.self) { _ = try ImpulseResponse(url: URL(fileURLWithPath: "/nowhere/room.wav"), sampleRate: rate) }
     let three = try write(Array(repeating: [1, 0, 0, 0], count: 3), rate: 48_000), silent = try write([[0, 0, 0, 0]], rate: 48_000)
