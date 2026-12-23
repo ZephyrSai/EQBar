@@ -82,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func launch() {
     launched = true
+    quitOnSignals()
     // A second copy that was started asks us to show where we are.
     showObserver = DistributedNotificationCenter.default().addObserver(
       forName: SingleInstance.showNotification, object: nil, queue: .main) { [weak self] _ in
@@ -129,6 +130,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private var debugTimer: Timer?
+  private var signalSources: [DispatchSourceSignal] = []
+
+  /// `kill`, `killall` and a shutdown end a program without telling AppKit. Quit properly instead: macOS normally
+  /// removes the taps of a program that just dies, but an overloaded audio service can keep them, and they
+  /// mute every other app. It also saves the settings and gives borrowed sample rates back.
+  private func quitOnSignals() {
+    for number in [SIGTERM, SIGINT, SIGHUP] {
+      signal(number, SIG_IGN)                              // the source below still sees it
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .global(qos: .userInitiated))
+      source.setEventHandler {
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+        // Stuck? Then end anyway, as the signal asked.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 4) { _exit(128 + number) }
+      }
+      source.resume()
+      signalSources.append(source)
+    }
+  }
 
   func applicationWillTerminate(_ notification: Notification) {
     guard launched else { return }

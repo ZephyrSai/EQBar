@@ -131,7 +131,7 @@ Options for `build-app.sh`:
 |---|---|---|
 | `SIGN_IDENTITY` | `-` (ad-hoc) | e.g. `Developer ID Application: Your Name (TEAMID)` for distribution |
 | `BUNDLE_ID` | `io.github.zephyrsai.eqbar` | |
-| `VERSION` | `2.0.0` | |
+| `VERSION` | `2.0.1` | |
 | `UNIVERSAL` | `0` | `1` builds arm64 + x86_64 |
 | `OUTPUT` | `build` | folder for EQBar.app |
 
@@ -178,6 +178,7 @@ Tests/  scripts/  Resources/  design/
 - The first time an app gets settings of its own, EQBar gives it its own tap, which causes a brief gap in the audio.
 - Sound is delayed by one output buffer and 1.5 ms for the limiter, usually 7 to 12 ms in all.
 - Devices playing together must share a sample rate. A few virtual audio devices only accept very short buffers and can't take part. EQBar says so and leaves them out.
+- macOS's own audio service (`coreaudiod`) can get stuck, whichever apps you use. If Activity Monitor shows it near 100% CPU, or apps stay silent with EQBar closed, restart it with `sudo killall coreaudiod`. Sound cuts out for a few seconds.
 - There's no head tracking and no exclusive output mode.
 
 ## Credits
