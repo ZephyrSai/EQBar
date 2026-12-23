@@ -1,7 +1,7 @@
 import CoreAudio
 import Foundation
 
-/// An app whose audio gets its own tap so it can have its own volume.
+/// An app whose audio gets its own tap so it can have its own equalizer, volume or output.
 public struct AppTap: Equatable {
   public let key: String
   public let processes: [AudioObjectID]
@@ -12,18 +12,36 @@ public struct AppTap: Equatable {
   }
 }
 
-/// Captures system audio with Core Audio process taps and plays the processed result on the
-/// output device — no virtual driver, no admin rights.
+/// What one engine captures and where it plays.
+public struct EngineSpec: Equatable {
+  public var deviceUID: String
+  /// Further devices playing the same thing.
+  public var alsoPlayOn: [String] = []
+  /// Capture every app that isn't handled separately. False for engines that only serve routed apps.
+  public var everythingElse = true
+  /// Processes the general capture must leave alone: ignored apps and apps routed to other outputs.
+  public var excluded: [AudioObjectID] = []
+  public var apps: [AppTap] = []
+  public var keepAwake = false
+
+  public init(deviceUID: String) { self.deviceUID = deviceUID }
+}
+
+/// Captures audio with Core Audio process taps and plays the processed result on an output device —
+/// no virtual driver, no admin rights.
 ///
 /// Layout: a private aggregate device whose clock is the real output device, containing
-///   • one stereo tap of every process except EQBar itself and any per-app-tapped processes, and
-///   • one stereo tap per app that has a custom volume.
+///   • one stereo tap of every process except EQBar itself and any handled separately, and
+///   • one stereo tap per app with settings of its own.
 /// Tapped processes are muted at the source while EQBar reads them, so only the processed mix is heard.
+/// Because input and output share one clock there is no resampling and no buffer drifting in between.
 /// With tap auto-start the I/O thread only runs while something is actually playing.
 public final class TapEngine {
-  public let outputDeviceID: AudioDeviceID
+  public let spec: EngineSpec
+  public let deviceID: AudioDeviceID
+  /// Devices in output order: the main one first.
+  public let devices: [(id: AudioDeviceID, uid: String, latency: Int)]
   public let sampleRate: Double
-  public let appTaps: [AppTap]
   public let context: RenderContext
 
   private var tapIDs: [AudioObjectID] = []
@@ -31,15 +49,15 @@ public final class TapEngine {
   private var procID: AudioDeviceIOProcID?
   private var stopped = false
 
-  public var maxFrames: Int { context.maxFrames }
-
-  public init(outputDeviceID: AudioDeviceID, appTaps: [AppTap]) throws {
-    self.outputDeviceID = outputDeviceID
-    self.appTaps = appTaps
-
-    guard let outputUID = Devices.uid(outputDeviceID) else {
-      throw CoreAudioError(status: OSStatus(kAudioHardwareBadDeviceError), context: "Finding output device")
+  public init(spec: EngineSpec) throws {
+    self.spec = spec
+    guard let device = Devices.id(uid: spec.deviceUID) else {
+      throw CoreAudioError(status: OSStatus(kAudioHardwareBadDeviceError), context: "Finding the output device")
     }
+    deviceID = device
+    let extras = spec.alsoPlayOn.filter { $0 != spec.deviceUID }.compactMap { uid in Devices.id(uid: uid).map { ($0, uid) } }
+    devices = ([(device, spec.deviceUID)] + extras).map { ($0.0, $0.1, Devices.outputLatency($0.0)) }
+
     // Make sure EQBar's own audio is never captured (that would be a feedback loop).
     guard let ownProcess = AudioProcesses.ownObject() else {
       throw CoreAudioError(status: OSStatus(kAudioHardwareUnspecifiedError), context: "Finding EQBar's audio process")
@@ -48,10 +66,11 @@ public final class TapEngine {
     var built: (taps: [AudioObjectID], aggregate: AudioObjectID) = ([], AudioObjectID(kAudioObjectUnknown))
     do {
       // 1. Taps.
-      let excluded = [ownProcess] + appTaps.flatMap(\.processes)
-      let global = CATapDescription(stereoGlobalTapButExcludeProcesses: excluded)
-      built.taps.append(try Self.createTap(global, name: "EQBar"))
-      for app in appTaps {
+      if spec.everythingElse {
+        let excluded = [ownProcess] + spec.excluded + spec.apps.flatMap(\.processes)
+        built.taps.append(try Self.createTap(CATapDescription(stereoGlobalTapButExcludeProcesses: excluded), name: "EQBar"))
+      }
+      for app in spec.apps {
         built.taps.append(try Self.createTap(CATapDescription(stereoMixdownOfProcesses: app.processes), name: "EQBar \(app.key)"))
       }
       let tapUIDs = try built.taps.map { tap -> String in
@@ -61,29 +80,34 @@ public final class TapEngine {
         return uid
       }
 
-      // 2. Private aggregate clocked by the output device.
+      // 2. Private aggregate clocked by the main output device. Other devices have clocks of their own,
+      //    so Core Audio keeps them in step at its best resampling quality.
+      var subDevices: [[String: Any]] = [[kAudioSubDeviceUIDKey: spec.deviceUID]]
+      for (_, uid) in extras {
+        subDevices.append([kAudioSubDeviceUIDKey: uid, kAudioSubDeviceDriftCompensationKey: true,
+                           kAudioSubDeviceDriftCompensationQualityKey: kAudioAggregateDriftCompensationMaxQuality])
+      }
       let description: [String: Any] = [
         kAudioAggregateDeviceNameKey: "EQBar",
         kAudioAggregateDeviceUIDKey: "eqbar.aggregate." + UUID().uuidString,
-        kAudioAggregateDeviceMainSubDeviceKey: outputUID,
+        kAudioAggregateDeviceMainSubDeviceKey: spec.deviceUID,
         kAudioAggregateDeviceIsPrivateKey: true,
         kAudioAggregateDeviceIsStackedKey: false,
-        kAudioAggregateDeviceTapAutoStartKey: true,
-        kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
+        kAudioAggregateDeviceTapAutoStartKey: !spec.keepAwake,
+        kAudioAggregateDeviceSubDeviceListKey: subDevices,
         kAudioAggregateDeviceTapListKey: tapUIDs.map { [kAudioSubTapUIDKey: $0, kAudioSubTapDriftCompensationKey: true] }
       ]
       var aggregate = AudioObjectID(kAudioObjectUnknown)
       try check(AudioHardwareCreateAggregateDevice(description as CFDictionary, &aggregate), "Creating aggregate device")
       built.aggregate = aggregate
 
-      // 3. Work out where each tap's channels and the output's stereo pair sit in the I/O buffers.
+      // 3. Work out where each tap's channels and each output's stereo pair sit in the I/O buffers.
       let rate = Devices.nominalSampleRate(aggregate)
-      sampleRate = rate > 0 ? rate : Devices.nominalSampleRate(outputDeviceID)
+      sampleRate = rate > 0 ? rate : Devices.nominalSampleRate(device)
       let tapLayouts = try Self.tapLayouts(aggregate: aggregate, taps: built.taps)
-      let outputLayout = try Self.outputLayout(aggregate: aggregate, device: outputDeviceID)
+      let outputLayouts = try Self.outputLayouts(aggregate: aggregate, devices: devices.map(\.id))
       let frameSize = (try? AudioObject.get(aggregate, .init(kAudioDevicePropertyBufferFrameSize), initial: UInt32(512))) ?? 512
-      context = RenderContext(sampleRate: sampleRate, maxFrames: max(4096, Int(frameSize)),
-                              taps: tapLayouts, output: outputLayout)
+      context = RenderContext(sampleRate: sampleRate, maxFrames: max(4096, Int(frameSize)), taps: tapLayouts, outputs: outputLayouts)
     } catch {
       Self.destroy(aggregate: built.aggregate, taps: built.taps)
       throw error
@@ -91,8 +115,10 @@ public final class TapEngine {
 
     tapIDs = built.taps
     aggregateID = built.aggregate
+  }
 
-    // 4. I/O.
+  /// Begins I/O. Publish a first snapshot before calling this, so nothing plays with default settings.
+  public func start() throws {
     let context = self.context
     var proc: AudioDeviceIOProcID?
     do {
@@ -164,12 +190,27 @@ public final class TapEngine {
     }
   }
 
-  /// Maps the device's preferred stereo channels (1-based, across all streams) to buffer/channel pairs.
-  private static func outputLayout(aggregate: AudioObjectID, device: AudioDeviceID) throws -> ChannelPair {
+  /// Each device's streams follow one another in sub-device order. Within a device, macOS names the two
+  /// channels it uses for stereo (1-based, counted across that device's streams).
+  private static func outputLayouts(aggregate: AudioObjectID, devices: [AudioDeviceID]) throws -> [ChannelPair] {
     let buffers = AudioObject.bufferChannels(aggregate, scope: kAudioObjectPropertyScopeOutput)
-    guard !buffers.isEmpty, buffers.reduce(0, +) > 0 else {
+    guard buffers.contains(where: { $0 > 0 }) else {
       throw CoreAudioError(status: OSStatus(kAudioHardwareUnspecifiedError), context: "Reading output channels")
     }
+    var first = 0
+    return devices.compactMap { device in
+      let count = devices.count == 1 ? buffers.count
+        : AudioObject.bufferChannels(device, scope: kAudioObjectPropertyScopeOutput).count
+      let own = Array(buffers[min(first, buffers.count)..<min(first + count, buffers.count)])
+      defer { first += count }
+      return pair(in: own, preferred: Devices.preferredStereoChannels(device)).map {
+        ChannelPair(leftBuffer: $0.leftBuffer + first, leftChannel: $0.leftChannel,
+                    rightBuffer: $0.rightBuffer + first, rightChannel: $0.rightChannel)
+      }
+    }
+  }
+
+  static func pair(in buffers: [Int], preferred: (Int, Int)) -> ChannelPair? {
     func locate(_ channel: Int) -> (Int, Int)? {
       var remaining = channel - 1
       for (index, count) in buffers.enumerated() {
@@ -178,12 +219,11 @@ public final class TapEngine {
       }
       return nil
     }
-    let (l, r) = Devices.preferredStereoChannels(device)
-    if let left = locate(l), let right = locate(r) {
+    if let left = locate(preferred.0), let right = locate(preferred.1) {
       return ChannelPair(leftBuffer: left.0, leftChannel: left.1, rightBuffer: right.0, rightChannel: right.1)
     }
-    let first = buffers.firstIndex { $0 > 0 } ?? 0
-    let stereo = buffers[first] >= 2
-    return ChannelPair(leftBuffer: first, leftChannel: 0, rightBuffer: first, rightChannel: stereo ? 1 : 0)
+    guard let left = locate(1) else { return nil }
+    let right = locate(2) ?? left
+    return ChannelPair(leftBuffer: left.0, leftChannel: left.1, rightBuffer: right.0, rightChannel: right.1)
   }
 }

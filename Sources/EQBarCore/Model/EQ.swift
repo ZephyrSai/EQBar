@@ -18,6 +18,13 @@ public enum FilterType: String, Codable, CaseIterable {
   public var usesGain: Bool { self == .peak || self == .lowShelf || self == .highShelf }
 }
 
+/// Which ear a band works on.
+public enum BandChannel: String, Codable, CaseIterable {
+  case both, left, right
+
+  public var shortName: String { self == .both ? "L+R" : (self == .left ? "L" : "R") }
+}
+
 public struct EQBand: Codable, Equatable, Identifiable {
   public var id = UUID()
   public var type: FilterType = .peak
@@ -25,13 +32,16 @@ public struct EQBand: Codable, Equatable, Identifiable {
   public var gain: Double = 0
   public var q: Double = 1.0
   public var enabled = true
+  public var channel: BandChannel = .both
 
-  public init(type: FilterType = .peak, frequency: Double = 1000, gain: Double = 0, q: Double = 1.0, enabled: Bool = true) {
+  public init(type: FilterType = .peak, frequency: Double = 1000, gain: Double = 0, q: Double = 1.0,
+              enabled: Bool = true, channel: BandChannel = .both) {
     self.type = type
     self.frequency = frequency
     self.gain = gain
     self.q = q
     self.enabled = enabled
+    self.channel = channel
   }
 }
 
@@ -120,12 +130,13 @@ public enum EQMath {
 }
 
 public enum EQMode: String, Codable, CaseIterable {
-  case basic, advanced, expert
+  case basic, advanced, fine, expert
 
   public var title: String {
     switch self {
     case .basic: return "Basic"
-    case .advanced: return "Advanced"
+    case .advanced: return "10 Bands"
+    case .fine: return "31 Bands"
     case .expert: return "Expert"
     }
   }
@@ -148,6 +159,12 @@ public enum GraphicEQ {
   public static let labels = ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"]
   /// One-octave bands: adjacent bands overlap smoothly instead of leaving dips between them.
   public static let q = 1.41
+
+  /// Third-octave centres for the 31-band equalizer.
+  public static let fineFrequencies: [Double] = [
+    20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
+    2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000]
+  public static let fineQ = 4.32
 }
 
 public struct EQSettings: Codable, Equatable {
@@ -155,6 +172,7 @@ public struct EQSettings: Codable, Equatable {
   public var mode: EQMode = .advanced
   public var basic = BasicGains()
   public var graphic: [Double] = Array(repeating: 0, count: 10)
+  public var fine: [Double] = Array(repeating: 0, count: 31)
   public var expert: [EQBand] = EQSettings.defaultExpert
   public var preampDB = 0.0
   public var autoPreamp = true
@@ -179,6 +197,8 @@ public struct EQSettings: Codable, Equatable {
       ]
     case .advanced:
       return zip(GraphicEQ.frequencies, graphic).map { EQBand(type: .peak, frequency: $0, gain: $1, q: GraphicEQ.q) }
+    case .fine:
+      return zip(GraphicEQ.fineFrequencies, fine).map { EQBand(type: .peak, frequency: $0, gain: $1, q: GraphicEQ.fineQ) }
     case .expert:
       return expert
     }
@@ -196,6 +216,8 @@ extension EQSettings {
     basic = c.value(.basic, d.basic)
     graphic = c.value(.graphic, d.graphic)
     if graphic.count != GraphicEQ.frequencies.count { graphic = d.graphic }
+    fine = c.value(.fine, d.fine)
+    if fine.count != GraphicEQ.fineFrequencies.count { fine = d.fine }
     expert = c.value(.expert, d.expert)
     preampDB = c.value(.preampDB, d.preampDB)
     autoPreamp = c.value(.autoPreamp, d.autoPreamp)
@@ -213,5 +235,6 @@ extension EQBand {
     gain = c.value(.gain, d.gain)
     q = c.value(.q, d.q)
     enabled = c.value(.enabled, d.enabled)
+    channel = c.value(.channel, d.channel)
   }
 }

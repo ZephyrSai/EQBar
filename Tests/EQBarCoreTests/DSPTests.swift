@@ -1,18 +1,13 @@
 import AudioToolbox
+import AVFAudio
+import CSound
 import CoreAudio
 import Foundation
 import Testing
 @testable import EQBarCore
 
 private let rate = 48_000.0
-
-private func sine(_ frequency: Double, frames: Int, amplitude: Float = 0.5) -> [Float] {
-  (0..<frames).map { amplitude * Float(sin(2 * Double.pi * frequency * Double($0) / rate)) }
-}
-
-private func rms(_ x: ArraySlice<Float>) -> Float {
-  sqrt(x.reduce(0) { $0 + $1 * $1 } / Float(max(x.count, 1)))
-}
+private func level(_ x: [Float]) -> Float { Float(rms(x.map(Double.init))) }
 
 @Suite struct BiquadTests {
   @Test func peakHitsItsGainAtTheCentreFrequency() {
@@ -41,170 +36,314 @@ private func rms(_ x: ArraySlice<Float>) -> Float {
   }
 }
 
-@Suite struct ProcessorTests {
-  @Test func eqProcessorAppliesGain() {
-    let n = 4800
-    var left = sine(1000, frames: n), right = sine(1000, frames: n)
-    let band = EQBand(type: .peak, frequency: 1000, gain: 6.0206, q: 2).biquad(sampleRate: rate)
-    let coefficients = [band.b0, band.b1, band.b2, band.a1, band.a2]
-    let eq = EQProcessor()
-    coefficients.withUnsafeBufferPointer { c in
-      left.withUnsafeMutableBufferPointer { l in
-        right.withUnsafeMutableBufferPointer { r in
-          eq.process(left: l.baseAddress!, right: r.baseAddress!, frames: n, target: c.baseAddress!, count: 1)
-        }
-      }
-    }
-    let gain = rms(left[2400...]) / rms(sine(1000, frames: n)[2400...])
-    #expect(abs(gain - 2) < 0.02)
-  }
-
-  @Test func crossfeedKeepsMonoLevelAndNarrowsHardPans() throws {
-    let c = try #require(CrossfeedCoefficients.make(.medium, sampleRate: rate))
-    var state = CrossfeedState()
-    var left = sine(200, frames: 9600), right = left
-    left.withUnsafeMutableBufferPointer { l in
-      right.withUnsafeMutableBufferPointer { r in state.process(left: l.baseAddress!, right: r.baseAddress!, frames: 9600, c) }
-    }
-    #expect(abs(rms(left[4800...]) / rms(sine(200, frames: 9600)[4800...]) - 1) < 0.05)
-
-    state.reset()
-    var hardLeft = sine(200, frames: 9600), silentRight = [Float](repeating: 0, count: 9600)
-    hardLeft.withUnsafeMutableBufferPointer { l in
-      silentRight.withUnsafeMutableBufferPointer { r in state.process(left: l.baseAddress!, right: r.baseAddress!, frames: 9600, c) }
-    }
-    #expect(rms(silentRight[4800...]) > 0.05)   // bass leaks into the other ear
-  }
-}
-
 @Suite struct MailboxTests {
-  @Test func retiredSnapshotsAreFreedOnlyAfterTheAudioThreadMovesOn() {
+  @Test func snapshotsInUseSurvive() {
     let mailbox = SnapshotMailbox()
     weak var first: ParamSnapshot?
+    weak var second: ParamSnapshot?
     do {
-      let snapshot = ParamSnapshot()
-      first = snapshot
-      mailbox.publish(snapshot)
+      let a = ParamSnapshot(), b = ParamSnapshot()
+      (first, second) = (a, b)
+      mailbox.publish(a)
+      mailbox.hold(mailbox.newest()!)       // the audio thread is playing the first
+      mailbox.publish(b)
     }
-    _ = mailbox.acquire()                 // audio thread is using generation 1
-    mailbox.publish(ParamSnapshot())      // generation 2 replaces it
-    #expect(first != nil)                 // still alive: not yet acknowledged
-    _ = mailbox.acquire()                 // audio thread picks up generation 2
+    mailbox.publish(ParamSnapshot())        // fading out: still holding the first
+    #expect(first != nil && second != nil)
+    mailbox.hold(mailbox.newest()!)
     mailbox.collect()
-    #expect(first == nil)
+    #expect(first == nil && second == nil)
     #expect(mailbox.pendingCount == 0)
+  }
+
+  @Test func neverPickedUpSnapshotsGoAfterTheGracePeriod() async throws {
+    let mailbox = SnapshotMailbox()
+    mailbox.publish(ParamSnapshot())
+    mailbox.hold(mailbox.newest()!)
+    for _ in 0..<5 { mailbox.publish(ParamSnapshot()) }
+    #expect(mailbox.pendingCount == 5)
+    try await Task.sleep(for: .milliseconds(1100))
+    mailbox.collect()
+    #expect(mailbox.pendingCount == 1)      // only the one still held
   }
 }
 
 /// Drives RenderContext exactly like the I/O callback would, with synthetic Core Audio buffers.
 @Suite struct RenderPathTests {
-  private func render(_ context: RenderContext, input: [Float], frames: Int) -> [Float] {
-    let inList = AudioBufferList.allocate(maximumBuffers: 1)
-    let outList = AudioBufferList.allocate(maximumBuffers: 1)
-    defer { free(inList.unsafeMutablePointer); free(outList.unsafeMutablePointer) }
-    var inData = input
-    var outData = [Float](repeating: 0, count: frames * 2)
-    return inData.withUnsafeMutableBytes { inBytes in
-      outData.withUnsafeMutableBytes { outBytes in
-        inList[0] = AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(inBytes.count), mData: inBytes.baseAddress)
-        outList[0] = AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(outBytes.count), mData: outBytes.baseAddress)
-        context.render(input: inList.unsafePointer, output: outList.unsafeMutablePointer)
-        return Array(outBytes.bindMemory(to: Float.self))
-      }
+  private let pair = ChannelPair(leftBuffer: 0, leftChannel: 0, rightBuffer: 0, rightChannel: 1)
+
+  /// `inputs` are interleaved stereo; returns one interleaved array per output buffer.
+  private func render(_ context: RenderContext, inputs: [[Float]], frames: Int, outputChannels: [Int] = [2]) -> [[Float]] {
+    let inList = AudioBufferList.allocate(maximumBuffers: max(1, inputs.count)), outList = AudioBufferList.allocate(maximumBuffers: outputChannels.count)
+    let inData = inputs.map { input -> UnsafeMutablePointer<Float> in
+      let p = UnsafeMutablePointer<Float>.allocate(capacity: input.count)
+      p.initialize(from: input, count: input.count)
+      return p
     }
+    let outData = outputChannels.map { UnsafeMutablePointer<Float>.allocate(capacity: frames * $0) }
+    defer { (inData + outData).forEach { $0.deallocate() }; free(inList.unsafeMutablePointer); free(outList.unsafeMutablePointer) }
+    for i in inputs.indices { inList[i] = AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(inputs[i].count * 4), mData: inData[i]) }
+    for (i, channels) in outputChannels.enumerated() {
+      outList[i] = AudioBuffer(mNumberChannels: UInt32(channels), mDataByteSize: UInt32(frames * channels * 4), mData: outData[i])
+    }
+    context.render(input: inList.unsafePointer, output: outList.unsafeMutablePointer)
+    return outputChannels.enumerated().map { Array(UnsafeBufferPointer(start: outData[$0], count: frames * $1)) }
   }
 
-  private func interleaved(_ mono: [Float]) -> [Float] { mono.flatMap { [$0, $0] } }
+  private func interleaved(_ mono: [Double]) -> [Float] { mono.flatMap { [Float($0), Float($0)] } }
+  private func channel(_ data: [Float], _ c: Int, of n: Int = 2) -> [Double] { stride(from: c, to: data.count, by: n).map { Double(data[$0]) } }
 
-  private func makeContext() -> RenderContext {
+  private func makeContext(taps: Int = 1, outputs: [ChannelPair]? = nil) -> RenderContext {
     RenderContext(sampleRate: rate, maxFrames: 512,
-                  taps: [ChannelPair(leftBuffer: 0, leftChannel: 0, rightBuffer: 0, rightChannel: 1)],
-                  output: ChannelPair(leftBuffer: 0, leftChannel: 0, rightBuffer: 0, rightChannel: 1))
+                  taps: (0..<taps).map { ChannelPair(leftBuffer: $0, leftChannel: 0, rightBuffer: $0, rightChannel: 1) },
+                  outputs: outputs ?? [pair])
   }
 
   @Test func passesAudioThroughBeforeAnyConfiguration() {
-    let context = makeContext()
-    let n = 2048   // larger than maxFrames: exercises chunking
-    let input = sine(440, frames: n)
+    let context = makeContext(), x = sine(440, frames: 4800)     // larger than maxFrames: exercises chunking
     var out: [Float] = []
-    for _ in 0..<3 { out = render(context, input: interleaved(input), frames: n) }   // let the fade-in settle
-    let left = stride(from: 0, to: out.count, by: 2).map { out[$0] }
-    #expect(abs(rms(left[1000...]) - rms(input[1000...])) < 0.01)
+    for _ in 0..<6 { out = render(context, inputs: [interleaved(x)], frames: x.count)[0] }
+    #expect(abs(rms(channel(out, 0)) - rms(x)) < 0.001)
   }
 
-  @Test func appliesVolumeBalanceAndLimiter() {
-    let context = makeContext()
-    context.mailbox.publish(ParamSnapshot(gainLeft: 4, gainRight: 0.5, tapGains: [1], limiter: true))
-    let n = 2048
-    let input = interleaved(sine(440, frames: n, amplitude: 0.8))
+  @Test func appliesVolumeAndBalanceAfterTheLimiter() {
+    let context = makeContext(), x = interleaved(sine(480, frames: 4800, amplitude: 0.8))
+    let params = SoundDesign.parameters(SoundSettings(), { var s = SoundDesign.Situation(sampleRate: rate); s.boost = 4; return s }())
+    context.mailbox.publish(ParamSnapshot(params: params, outputs: [.init(left: 1, right: 0.125)]))
     var out: [Float] = []
-    for _ in 0..<4 { out = render(context, input: input, frames: n) }
-    let left = stride(from: 0, to: out.count, by: 2).map { out[$0] }
-    let right = stride(from: 1, to: out.count, by: 2).map { out[$0] }
-    #expect((left.map(abs).max() ?? 0) <= 0.98)          // ×4 of 0.8 would be 3.2; limiter holds it
-    // The limiter is stereo-linked, so the balance ratio (0.5 / 4) survives limiting.
-    #expect(abs(rms(right[1000...]) / rms(left[1000...]) - 0.125) < 0.01)
+    for _ in 0..<10 { out = render(context, inputs: [x], frames: 4800)[0] }
+    #expect((out.map(abs).max() ?? 1) < 0.945)                  // ×4 of 0.8 would be 3.2
+    #expect(abs(rms(channel(out, 1)) / rms(channel(out, 0)) - 0.125) < 0.001)
   }
 
-  @Test func mutedTapProducesSilence() {
+  @Test func mutedAppIsSilentAndOthersAreNot() {
+    let context = makeContext(taps: 2), a = sine(400, frames: 4800, amplitude: 0.3), b = sine(1000, frames: 4800, amplitude: 0.3)
+    context.mailbox.publish(ParamSnapshot(strips: [.init(), .init(gain: 0)]))
+    var out: [Float] = []
+    for _ in 0..<8 { out = render(context, inputs: [interleaved(a), interleaved(b)], frames: 4800)[0] }
+    #expect(abs(amplitude(of: 400, in: channel(out, 0)) - 0.3) < 0.001)
+    #expect(amplitude(of: 1000, in: channel(out, 0)) < 1e-6)
+  }
+
+  @Test func appsHaveTheirOwnEqualizer() {
+    let context = makeContext(taps: 2), x = interleaved(sine(1000, frames: 4800, amplitude: 0.2))
+    context.mailbox.publish(ParamSnapshot(strips: [.init(gain: 0), .init(eq: [EQBand(type: .peak, frequency: 1000, gain: -12, q: 1)])]))
+    var out: [Float] = []
+    for _ in 0..<10 { out = render(context, inputs: [x, x], frames: 4800)[0] }
+    #expect(abs(decibels(amplitude(of: 1000, in: channel(out, 0)) / 0.2) + 12) < 0.02)
+  }
+
+  @Test func priorityAppsTurnTheOthersDownAndBack() {
+    let context = makeContext(taps: 2), music = sine(400, frames: 4800, amplitude: 0.3), voice = sine(1000, frames: 4800, amplitude: 0.3)
+    context.mailbox.publish(ParamSnapshot(strips: [.init(), .init(priority: true)], duckingGain: 0.2))
+    var out: [Float] = []
+    for _ in 0..<15 { out = render(context, inputs: [interleaved(music), interleaved(voice)], frames: 4800)[0] }
+    #expect(abs(amplitude(of: 400, in: channel(out, 0)) - 0.06) < 0.003)
+    #expect(abs(amplitude(of: 1000, in: channel(out, 0)) - 0.3) < 0.002)
+    for _ in 0..<60 { out = render(context, inputs: [interleaved(music), interleaved(voice.map { _ in 0 })], frames: 4800)[0] }
+    #expect(abs(amplitude(of: 400, in: channel(out, 0)) - 0.3) < 0.002)
+  }
+
+  @Test func severalOutputsEachWithTheirOwnLevelDelayAndChannels() {
+    // A stereo device, an 8-channel interface using 3+4, and a one-channel speaker.
+    let context = makeContext(outputs: [pair, ChannelPair(leftBuffer: 1, leftChannel: 2, rightBuffer: 1, rightChannel: 3),
+                                        ChannelPair(leftBuffer: 2, leftChannel: 0, rightBuffer: 2, rightChannel: 0)])
+    context.mailbox.publish(ParamSnapshot(outputs: [.init(), .init(left: 0.5, right: 0.5, delay: 480), .init()]))
+    let x = sine(100, frames: 4800, amplitude: 0.4)
+    var out: [[Float]] = []
+    for _ in 0..<10 { out = render(context, inputs: [interleaved(x)], frames: 4800, outputChannels: [2, 8, 1]) }
+    let main = channel(out[0], 0), second = channel(out[1], 2, of: 8)
+    // 480 frames is one period of 100 Hz, so a correct delay lines up exactly.
+    #expect((500..<4800).allSatisfy { abs(second[$0] - 0.5 * main[$0]) < 1e-3 })
+    #expect(channel(out[1], 0, of: 8).allSatisfy { $0 == 0 })
+    #expect(abs(rms(channel(out[2], 0, of: 1)) - rms(main)) < 1e-3)
+  }
+
+  @Test func swappedChannels() {
     let context = makeContext()
-    context.mailbox.publish(ParamSnapshot(tapGains: [0]))
-    let out = render(context, input: interleaved(sine(440, frames: 512)), frames: 512)
-    #expect(out.allSatisfy { $0 == 0 })
+    context.mailbox.publish(ParamSnapshot(outputs: [.init(swap: true)]))
+    let input = sine(400, frames: 4800).flatMap { [Float($0), Float(0)] }
+    var out: [Float] = []
+    for _ in 0..<8 { out = render(context, inputs: [input], frames: 4800)[0] }
+    #expect(rms(channel(out, 0)) < 1e-6 && rms(channel(out, 1)) > 0.3)
+  }
+
+  @Test func keepsTheDACAwakeOnlyWhenAsked() {
+    let context = makeContext(), silence = [Float](repeating: 0, count: 9600)
+    for awake in [false, true] {
+      context.mailbox.publish(ParamSnapshot(awake: awake, silenceFrames: 100))
+      var out: [Float] = []
+      for _ in 0..<6 { out = render(context, inputs: [silence], frames: 4800)[0] }
+      let peak = out.map(abs).max() ?? 0
+      if awake { #expect(peak > 0 && peak < 1e-6) } else { #expect(peak == 0) }
+    }
+  }
+
+  @Test func survivesMissingBuffersAndGarbage() {
+    let context = makeContext(taps: 2)
+    #expect(render(context, inputs: [], frames: 512)[0].allSatisfy { $0 == 0 })
+    var broken = interleaved(sine(400, frames: 512))
+    broken[100] = .nan
+    broken[200] = .infinity
+    let out = render(context, inputs: [broken], frames: 512)[0]
+    #expect(out.allSatisfy { $0.isFinite })
+  }
+
+  @Test func volumeAndMuteChangesDontClick() {
+    let context = makeContext(taps: 2), n = 512
+    var phase = 0, samples: [Double] = []
+    for block in 0..<90 {
+      if block == 30 { context.mailbox.publish(ParamSnapshot(strips: [.init(gain: 0), .init()], outputs: [.init(left: 1, right: 1)])) }
+      if block == 60 { context.mailbox.publish(ParamSnapshot(strips: [.init(gain: 1), .init()], outputs: [.init(left: 0.2, right: 1)])) }
+      let x = (0..<n).map { 0.4 * sin(2 * .pi * 200 * Double(phase + $0) / rate) }
+      phase += n
+      samples += channel(render(context, inputs: [interleaved(x), interleaved(x)], frames: n)[0], 0)
+    }
+    func roughness(_ r: Range<Int>) -> Double { r.reduce(0) { max($0, abs(samples[$1] - 2 * samples[$1 - 1] + samples[$1 - 2])) } }
+    #expect(roughness(28 * n..<90 * n) < roughness(20 * n..<28 * n) * 3)
+  }
+
+  @Test func theLastSoundDoesNotEchoIntoTheNext() {
+    let context = makeContext()
+    var sound = SoundSettings()
+    sound.space.roomEnabled = true
+    sound.space.room = .cathedral
+    sound.space.mix = 1
+    context.mailbox.publish(ParamSnapshot(params: SoundDesign.parameters(sound, .init(sampleRate: rate)), silenceFrames: 200_000))
+    for _ in 0..<6 { _ = render(context, inputs: [interleaved(sine(400, frames: 4800))], frames: 4800) }
+    let quiet = [Float](repeating: 0, count: 9600)
+    #expect((render(context, inputs: [quiet], frames: 4800)[0].map(abs).max() ?? 0) > 0.01)      // the tail
+    context.forgetTheLastSound()                                                                  // what a long pause does
+    #expect((render(context, inputs: [quiet], frames: 4800)[0].map(abs).max() ?? 1) < 1e-6)
+  }
+
+  @Test func addingAnImpulseResponseDipsInsteadOfClicking() throws {
+    let context = makeContext(), n = 512
+    var impulse = [Float](repeating: 0, count: 4000)
+    impulse[0] = 1
+    let response = try ImpulseResponse(responses: [impulse], sampleRate: rate)
+    var phase = 0, samples: [Double] = []
+    for block in 0..<120 {
+      if block == 40 { context.mailbox.publish(ParamSnapshot(impulse: response)) }
+      if block == 80 { context.mailbox.publish(ParamSnapshot()) }
+      let x = (0..<n).map { 0.4 * sin(2 * .pi * 200 * Double(phase + $0) / rate) }
+      phase += n
+      samples += channel(render(context, inputs: [interleaved(x)], frames: n)[0], 0)
+    }
+    func roughness(_ r: Range<Int>) -> Double { r.reduce(0) { max($0, abs(samples[$1] - 2 * samples[$1 - 1] + samples[$1 - 2])) } }
+    let steady = roughness(30 * n..<39 * n)
+    #expect(roughness(39 * n..<50 * n) < steady * 6)
+    #expect(roughness(79 * n..<90 * n) < steady * 6)
+    #expect(abs(rms(samples[60 * n..<78 * n]) - rms(samples[20 * n..<38 * n])) < 0.005)
   }
 }
 
-@Suite struct SpatialTests {
-  /// Renders a 500 Hz tone through each renderer and reports output/input level.
-  private func levelRatio(output: SpatialOutputKind, personalized: Bool, room: RoomType) throws -> Float {
-    var settings = SpatialSettings()
-    settings.enabled = true
-    settings.room = room
-    settings.personalizedHRTF = personalized
-    let processor = try #require(SpatialProcessor(sampleRate: rate, maxFrames: 512, settings: settings, output: output))
-    let n = 512
-    var energyIn: Float = 0, energyOut: Float = 0
-    var time = 0.0
-    for block in 0..<40 {
-      var left = (0..<n).map { 0.3 * Float(sin(2 * Double.pi * 500 * Double(block * n + $0) / rate)) }
-      var right = left
-      let before = rms(left[...])
-      left.withUnsafeMutableBufferPointer { l in
-        right.withUnsafeMutableBufferPointer { r in
-          processor.render(left: l.baseAddress!, right: r.baseAddress!, frames: n, sampleTime: time)
-        }
-      }
-      time += Double(n)
-      if block >= 20 {
-        energyIn += before
-        energyOut += (rms(left[...]) + rms(right[...])) / 2
-      }
+@Suite struct ConvolverTests {
+  private func convolve(_ input: Frames, _ responses: [[Float]], rate: Double = 48_000, block: Int = 333) throws -> (Frames, Int) {
+    let pointers = responses.map { r -> UnsafePointer<Float>? in
+      let p = UnsafeMutablePointer<Float>.allocate(capacity: r.count); p.initialize(from: r, count: r.count); return UnsafePointer(p)
     }
-    return energyOut / energyIn
+    defer { pointers.forEach { $0?.deallocate() } }
+    let convolver = try #require(cs_convolver_create(pointers, Int32(responses.count), Int32(responses[0].count), rate))
+    defer { cs_convolver_free(convolver) }
+    var out = input, offset = 0
+    while offset < out.count {
+      let n = min(block, out.count - offset)
+      out.withUnsafeMutableBufferPointer { cs_convolver_process(convolver, $0.baseAddress! + offset, Int32(n)) }
+      offset += n
+    }
+    return (out, Int(cs_convolver_latency(convolver)))
   }
 
-  @Test func headphoneRendererKeepsLevel() throws {
-    let ratio = try levelRatio(output: .headphones, personalized: false, room: .none)
-    print("spatial level, HRTF-HQ headphones:", ratio)
-    #expect(ratio > 0.7 && ratio < 1.4)
+  @Test(arguments: [1, 2, 4]) func matchesDirectConvolution(channels: Int) throws {
+    let input = pinkish(frames: 6000), length = 1300
+    let responses = (0..<channels).map { c in (0..<length).map { Float(exp(-Double($0) / 200) * sin(Double($0 * (c + 3)))) } }
+    let (out, latency) = try convolve(input, responses)
+    func direct(_ n: Int, _ path: Int, _ side: KeyPath<CSFrame, Double>) -> Double {
+      (0..<min(length, n + 1)).reduce(0) { $0 + Double(responses[path][$1]) * input[n - $1][keyPath: side] }
+    }
+    for n in stride(from: 0, to: 6000 - latency, by: 97) {
+      let l: Double, r: Double
+      switch channels {
+      case 1: (l, r) = (direct(n, 0, \.x), direct(n, 0, \.y))
+      case 2: (l, r) = (direct(n, 0, \.x), direct(n, 1, \.y))
+      default: (l, r) = (direct(n, 0, \.x) + direct(n, 2, \.y), direct(n, 1, \.x) + direct(n, 3, \.y))
+      }
+      #expect(abs(out[n + latency].x - l) < 1e-5 && abs(out[n + latency].y - r) < 1e-5)
+    }
   }
 
-  @Test func personalizedRendererKeepsLevel() throws {
-    let ratio = try levelRatio(output: .headphones, personalized: true, room: .none)
-    print("spatial level, personalized renderer:", ratio)
-    #expect(ratio > 0.7 && ratio < 1.4)
+  private func write(_ channels: [[Float]], rate: Double) throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+    let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | UInt32(channels.count))!
+    let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, interleaved: false, channelLayout: layout)
+    let file = try AVAudioFile(forWriting: url, settings: format.settings), buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(channels[0].count))!
+    buffer.frameLength = buffer.frameCapacity
+    for (c, data) in channels.enumerated() { buffer.floatChannelData![c].update(from: data, count: data.count) }
+    try file.write(from: buffer)
+    return url
   }
 
-  @Test func speakerRendererKeepsLevel() throws {
-    let ratio = try levelRatio(output: .builtInSpeakers, personalized: false, room: .none)
-    print("spatial level, speakers:", ratio)
-    #expect(ratio > 0.7 && ratio < 1.4)
+  @Test func filesAreResampledAndLevelled() throws {
+    var impulse = [Float](repeating: 0, count: 2000)
+    impulse[0] = 7                                        // far too loud on purpose
+    let url = try write([impulse], rate: 44_100)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let response = try ImpulseResponse(url: url, sampleRate: 96_000)
+    #expect(abs(response.seconds - 2000 / 44_100.0) < 0.002)
+    var out = stereo(sine(1000, frames: 48_000, amplitude: 0.3, rate: 96_000))
+    out.withUnsafeMutableBufferPointer { cs_convolver_process(response.convolver, $0.baseAddress!, Int32($0.count)) }
+    #expect(abs(decibels(amplitude(of: 1000, in: left(out[24_000...]), rate: 96_000) / 0.3)) < 0.5)
   }
 
-  @Test func rendererChoiceFavoursLightAlgorithms() {
-    #expect(SpatialProcessor.algorithm(for: .headphones, personalized: false) == 6)
-    #expect(SpatialProcessor.algorithm(for: .headphones, personalized: true) == 7)
-    #expect(SpatialProcessor.algorithm(for: .builtInSpeakers, personalized: true) == 0)
+  @Test func badFilesAreRefusedWithAReason() throws {
+    #expect(throws: ImpulseError.self) { _ = try ImpulseResponse(url: URL(fileURLWithPath: "/nowhere/room.wav"), sampleRate: rate) }
+    let three = try write(Array(repeating: [1, 0, 0, 0], count: 3), rate: 48_000), silent = try write([[0, 0, 0, 0]], rate: 48_000)
+    let text = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+    try Data("not audio".utf8).write(to: text)
+    for url in [three, silent, text] {
+      #expect(throws: ImpulseError.self) { _ = try ImpulseResponse(url: url, sampleRate: rate) }
+      try? FileManager.default.removeItem(at: url)
+    }
+  }
+
+  @Test func hugeFilesAreTrimmed() throws {
+    var long = [Float](repeating: 0, count: 48_000 * 9)
+    long[0] = 1
+    let url = try write([long, long], rate: 48_000)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let response = try ImpulseResponse(url: url, sampleRate: rate)
+    #expect(response.seconds <= ImpulseResponse.maximumSeconds + 0.01)
+  }
+}
+
+@Suite struct RecorderTests {
+  @Test(arguments: RecordingFormat.allCases) func writesWhatItHears(format: RecordingFormat) throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = EQBarController.recordingURL(format: format, folder: folder)
+    let recorder = try Recorder(url: url, format: format, sampleRate: 96_000)
+    let x = stereo(sine(1000, frames: 96_000, amplitude: 0.4, rate: 96_000))
+    for start in stride(from: 0, to: x.count, by: 512) {
+      let n = min(512, x.count - start)
+      x.withUnsafeBufferPointer { cs_ring_write(recorder.ring, $0.baseAddress! + start, Int32(n)) }
+    }
+    recorder.finish()
+    recorder.finish()
+    #expect(cs_ring_dropped(recorder.ring) == 0)
+    let file = try AVAudioFile(forReading: url)
+    #expect(abs(Double(file.length) / file.fileFormat.sampleRate - 1) < 0.06)
+    let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
+    try file.read(into: buffer)
+    let samples = UnsafeBufferPointer(start: buffer.floatChannelData![1], count: Int(buffer.frameLength)).map(Double.init)
+    let middle = samples[samples.count / 4..<samples.count * 3 / 4]
+    #expect(abs(rms(middle) - 0.4 / sqrt(2)) < 0.01)
+  }
+
+  @Test func reportsAFolderItCannotUse() {
+    #expect(throws: (any Error).self) {
+      _ = try Recorder(url: URL(fileURLWithPath: "/System/EQBar/x.m4a"), format: .aac, sampleRate: 48_000)
+    }
   }
 }
 
@@ -221,13 +360,13 @@ private func rms(_ x: ArraySlice<Float>) -> Float {
     for block in 0..<20 {
       var left = (0..<n).map { 0.5 * Float(sin(2 * Double.pi * 15_000 * Double(block * n + $0) / rate)) }
       var right = left
-      let before = rms(left[...])
+      let before = level(left)
       left.withUnsafeMutableBufferPointer { l in
         right.withUnsafeMutableBufferPointer { r in
           #expect(plugin.render(left: l.baseAddress!, right: r.baseAddress!, frames: n, sampleTime: Double(block * n)) == noErr)
         }
       }
-      if block >= 10 { inEnergy += before; outEnergy += rms(left[...]) }
+      if block >= 10 { inEnergy += before; outEnergy += level(left) }
     }
     // Apple's low-pass defaults to a 6.9 kHz cutoff, so a 15 kHz tone must come out much quieter.
     #expect(outEnergy < inEnergy * 0.5)

@@ -1,5 +1,6 @@
 import Accelerate
 import CAtomics
+import CSound
 import Foundation
 
 /// Single-producer ring of recent output samples (mono) for the analyzer.
@@ -27,10 +28,10 @@ public final class SampleRing {
   }
 
   /// Audio thread.
-  func write(left: UnsafePointer<Float>, right: UnsafePointer<Float>, frames n: Int) {
+  func write(_ frames: UnsafePointer<CSFrame>, frames n: Int) {
     var position = Int(writerPosition)
     for i in 0..<n {
-      buffer[position & mask] = 0.5 * (left[i] + right[i])
+      buffer[position & mask] = Float(0.5 * (frames[i].x + frames[i].y))
       position += 1
     }
     writerPosition = Int64(position)

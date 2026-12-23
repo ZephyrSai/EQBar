@@ -9,20 +9,6 @@ public struct OutputDevice: Equatable, Hashable {
   public let transportType: UInt32
 }
 
-/// What kind of listener the spatial renderer should target.
-public enum SpatialOutputKind: String, Codable, CaseIterable {
-  case auto, headphones, builtInSpeakers, externalSpeakers
-
-  public var title: String {
-    switch self {
-    case .auto: return "Auto"
-    case .headphones: return "Headphones"
-    case .builtInSpeakers: return "Built-in Speakers"
-    case .externalSpeakers: return "External Speakers"
-    }
-  }
-}
-
 /// One hardware format an output stream supports, as Audio MIDI Setup lists them.
 public struct DeviceFormat: Equatable {
   public let streamID: AudioStreamID
@@ -56,7 +42,7 @@ public struct DeviceFormat: Equatable {
 
 public enum Devices {
   private static let standardRates: [Double] = [8000, 11025, 16000, 22050, 32000, 44100, 48000,
-                                                88200, 96000, 176400, 192000, 352800, 384000]
+                                                88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000]
 
   /// Formats of the device's first output stream, sorted by rate, plus the one in use.
   public static func outputFormats(_ id: AudioDeviceID) -> (current: DeviceFormat?, available: [DeviceFormat]) {
@@ -104,6 +90,89 @@ public enum Devices {
   public static func setDefaultOutput(_ id: AudioDeviceID) {
     try? AudioObject.set(AudioObject.system, .init(kAudioHardwarePropertyDefaultOutputDevice), id)
     try? AudioObject.set(AudioObject.system, .init(kAudioHardwarePropertyDefaultSystemOutputDevice), id)
+  }
+
+  /// The connected device with this UID.
+  public static func id(uid: String) -> AudioDeviceID? {
+    var address = AudioObjectPropertyAddress(kAudioHardwarePropertyTranslateUIDToDevice)
+    var name = uid as CFString
+    var device = AudioDeviceID(kAudioObjectUnknown)
+    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+    let status = withUnsafeMutablePointer(to: &name) {
+      AudioObjectGetPropertyData(AudioObject.system, &address, UInt32(MemoryLayout<CFString>.size), $0, &size, &device)
+    }
+    return status == noErr && device != kAudioObjectUnknown ? device : nil
+  }
+
+  /// Frames between handing audio to the device and hearing it, as far as the device tells.
+  public static func outputLatency(_ id: AudioDeviceID) -> Int {
+    func read(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> Int {
+      Int((try? AudioObject.get(object, .init(selector, scope), initial: UInt32(0))) ?? 0)
+    }
+    let scope = kAudioObjectPropertyScopeOutput
+    let stream = AudioObject.getArray(id, .init(kAudioDevicePropertyStreams, scope), of: AudioStreamID.self).first
+    return read(id, kAudioDevicePropertyLatency, scope) + read(id, kAudioDevicePropertySafetyOffset, scope)
+      + (stream.map { read($0, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal) } ?? 0)
+  }
+
+  /// How far below its maximum the device is playing, in dB (0 at full volume).
+  public static func hardwareAttenuation(_ id: AudioDeviceID) -> Double? {
+    let address = AudioObjectPropertyAddress(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput)
+    guard let scalar = try? AudioObject.get(id, address, initial: Float32(1)) else { return nil }
+    // Ask the device to translate its own scale; per-channel controls answer on element 1.
+    for element in [kAudioObjectPropertyElementMain, 1] {
+      let convert = AudioObjectPropertyAddress(kAudioDevicePropertyVolumeScalarToDecibels, kAudioObjectPropertyScopeOutput, element)
+      if let now = translate(id, convert, scalar), let full = translate(id, convert, 1) { return min(0, Double(now - full)) }
+    }
+    return scalar > 0 ? 40 * log10(Double(scalar)) : -80
+  }
+
+  private static func translate(_ id: AudioDeviceID, _ address: AudioObjectPropertyAddress, _ value: Float32) -> Float32? {
+    var a = address, v = value, size = UInt32(MemoryLayout<Float32>.size)
+    guard AudioObjectHasProperty(id, &a), AudioObjectGetPropertyData(id, &a, 0, nil, &size, &v) == noErr, v.isFinite else { return nil }
+    return v
+  }
+
+  // MARK: Microphone
+
+  public static func defaultInput() -> AudioDeviceID? {
+    let id = try? AudioObject.get(AudioObject.system, .init(kAudioHardwarePropertyDefaultInputDevice), initial: AudioDeviceID(kAudioObjectUnknown))
+    return id == kAudioObjectUnknown ? nil : id
+  }
+
+  public static func setDefaultInput(_ id: AudioDeviceID) {
+    try? AudioObject.set(AudioObject.system, .init(kAudioHardwarePropertyDefaultInputDevice), id)
+  }
+
+  public static func inputDevices() -> [OutputDevice] {
+    AudioObject.getArray(AudioObject.system, .init(kAudioHardwarePropertyDevices), of: AudioDeviceID.self).compactMap { id in
+      guard AudioObject.bufferChannels(id, scope: kAudioObjectPropertyScopeInput).reduce(0, +) > 0,
+            let uid = uid(id), let name = name(id), !uid.hasPrefix("eqbar.aggregate"),
+            !name.contains("CADefaultDeviceAggregate") else { return nil }
+      return OutputDevice(id: id, uid: uid, name: name, transportType: transportType(id))
+    }
+  }
+
+  private static let inputVolume = AudioObjectPropertyAddress(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeInput)
+  private static let inputMute = AudioObjectPropertyAddress(kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput)
+
+  public static func inputLevel(_ id: AudioDeviceID) -> Double? {
+    guard AudioObject.has(id, inputVolume), AudioObject.isSettable(id, inputVolume) else { return nil }
+    return (try? AudioObject.get(id, inputVolume, initial: Float32(0))).map(Double.init)
+  }
+
+  public static func setInputLevel(_ id: AudioDeviceID, _ level: Double) {
+    try? AudioObject.set(id, inputVolume, Float32(min(1, max(0, level))))
+  }
+
+  /// nil when the device has no mute of its own.
+  public static func isInputMuted(_ id: AudioDeviceID) -> Bool? {
+    guard AudioObject.has(id, inputMute), AudioObject.isSettable(id, inputMute) else { return nil }
+    return ((try? AudioObject.get(id, inputMute, initial: UInt32(0))) ?? 0) != 0
+  }
+
+  public static func setInputMuted(_ id: AudioDeviceID, _ muted: Bool) {
+    try? AudioObject.set(id, inputMute, UInt32(muted ? 1 : 0))
   }
 
   public static func uid(_ id: AudioDeviceID) -> String? {
@@ -178,36 +247,11 @@ public enum Devices {
       guard outputChannelCount(id) > 0,
             let uid = uid(id),
             let name = name(id),
-            !name.contains("CADefaultDeviceAggregate") else { return nil }
+            !uid.hasPrefix("eqbar.aggregate"), !name.contains("CADefaultDeviceAggregate") else { return nil }
       let canBeDefault = (try? AudioObject.get(id, .init(kAudioDevicePropertyDeviceCanBeDefaultDevice,
                                                          kAudioObjectPropertyScopeOutput), initial: UInt32(1))) ?? 1
       guard canBeDefault != 0 else { return nil }
       return OutputDevice(id: id, uid: uid, name: name, transportType: transportType(id))
     }
-  }
-
-  /// Best guess at whether the listener is on headphones or speakers.
-  public static func spatialKind(for id: AudioDeviceID) -> SpatialOutputKind {
-    // 1. What the device itself says its output is (USB audio class devices report this).
-    let streams = AudioObject.getArray(id, .init(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput),
-                                       of: AudioStreamID.self)
-    if let stream = streams.first {
-      let terminal = (try? AudioObject.get(stream, .init(kAudioStreamPropertyTerminalType), initial: UInt32(0))) ?? 0
-      if terminal == kAudioStreamTerminalTypeHeadphones { return .headphones }
-    }
-    // 2. Built-in output: the jack's data source tells headphones from the speakers.
-    let transport = transportType(id)
-    if transport == kAudioDeviceTransportTypeBuiltIn {
-      let source = (try? AudioObject.get(id, .init(kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput),
-                                         initial: UInt32(0))) ?? 0
-      return source == 0x6864706E /* 'hdpn' */ ? .headphones : .builtInSpeakers
-    }
-    if transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE {
-      return .headphones
-    }
-    // 3. Names of USB and other headsets.
-    let lowered = (name(id) ?? "").lowercased()
-    let headphoneWords = ["headphone", "earbud", "earphone", "airpods", "buds", "headset", "iem", "beats"]
-    return headphoneWords.contains(where: lowered.contains) ? .headphones : .externalSpeakers
   }
 }

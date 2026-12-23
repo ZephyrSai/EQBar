@@ -66,10 +66,9 @@ import Testing
     let json = #"{"volume": 0.5, "eq": {"mode": "expert"}, "unknownKey": 1}"#
     let settings = try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
     #expect(settings.volume == 0.5)
-    #expect(settings.eq.mode == .expert)
-    #expect(settings.eq.graphic.count == 10)
+    #expect(settings.sound.eq.mode == .expert)
+    #expect(settings.sound.eq.graphic.count == 10)
     #expect(settings.limiter == true)
-    #expect(settings.spatial.room == .mediumRoom)
   }
 
   @Test func roundTripsThroughTheStore() throws {
@@ -77,9 +76,12 @@ import Testing
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = SettingsStore(directory: directory)
     var settings = AppSettings()
-    settings.eq.graphic[3] = 4.5
-    settings.appVolumes["com.apple.Music"] = AppVolume(volume: 0.4, muted: false, name: "Music")
-    settings.spatial.room = .cathedral
+    settings.sound.eq.graphic[3] = 4.5
+    settings.shortcuts["toggle"] = Shortcut(keyCode: 14, modifiers: 256, label: "⌘E")
+    settings.devices["usb"] = DeviceSetting(name: "DAC")
+    settings.profiles = [SoundProfile(name: "Evening", sound: settings.sound)]
+    settings.apps["com.apple.Music"] = AppSetting(name: "Music", volume: 0.4)
+    settings.sound.space.room = .cathedral
     store.save(settings)
     #expect(store.load() == settings)
   }
@@ -90,6 +92,8 @@ import Testing
     #expect(eq.bands().count == 3)
     eq.mode = .advanced
     #expect(eq.bands().count == 10)
+    eq.mode = .fine
+    #expect(eq.bands().count == 31)
     eq.mode = .expert
     #expect(eq.bands().count == EQSettings.defaultExpert.count)
   }
@@ -107,6 +111,149 @@ import Testing
     #expect(EQBarController.volumeGain(1) == 1)
     #expect(abs(EQBarController.volumeGain(2) - pow(10, 12.0 / 20)) < 1e-9)
     #expect(EQBarController.volumeGain(0.5) == 0.25)
+  }
+}
+
+@Suite struct MigrationTests {
+  private let old = """
+  {"enabled":false,"limiter":false,"volume":0.62,"balance":0.1,"crossfeed":"light","stereoWidth":1.2,
+   "eq":{"enabled":true,"mode":"expert","autoPreamp":true,"expert":[{"type":"peak","frequency":900,"gain":3,"q":1.2}]},
+   "spatial":{"enabled":true,"room":3,"roomAmount":11,"angle":15,"personalizedHRTF":true},
+   "appVolumes":{"com.apple.Music":{"volume":0.4,"muted":true,"name":"Music"}},
+   "userPresets":[{"id":"u1","name":"Mine","mode":"advanced","graphic":[1,2,3,4,5,6,7,8,9,10]}],
+   "plugins":[{"id":"5C1E4C3E-0A41-4E9A-9C89-0E4B7F2C11AA","descriptor":{"type":1635083896,"subtype":1919312690,"manufacturer":1634758764,"name":"AUReverb2","manufacturerName":"Apple"},"bypassed":true}]}
+  """
+
+  @Test func version1SettingsCarryOver() throws {
+    let s = try JSONDecoder().decode(AppSettings.self, from: Data(old.utf8))
+    #expect(!s.enabled && !s.limiter && s.volume == 0.62 && s.balance == 0.1)
+    #expect(s.sound.eq.mode == .expert && s.sound.eq.expert.first?.frequency == 900)
+    #expect(s.sound.space.room == .mediumHall && s.sound.space.roomEnabled)
+    #expect(abs(s.sound.space.mix - 0.11) < 1e-9 && s.sound.space.crossfeed == 0.2 && s.sound.space.width == 1.2)
+    #expect(s.apps["com.apple.Music"] == AppSetting(name: "Music", volume: 0.4, muted: true))
+    #expect(s.userPresets.map(\.name) == ["Mine"])
+    #expect(s.plugins.first?.descriptor.name == "AUReverb2" && s.plugins.first?.bypassed == true)
+  }
+
+  @Test func theOldFileIsKeptAndDamagedOnesDontCrash() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let store = SettingsStore(directory: directory)
+    try Data(old.utf8).write(to: store.url)
+    #expect(store.load().sound.space.room == .mediumHall)
+    #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("settings-1.0.json").path))
+    try Data("{\"volume\": 0.5, \"eq\"".utf8).write(to: store.url)
+    #expect(store.load() == AppSettings())
+    #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("settings-damaged.json").path))
+    try Data(#"{"sound": {"space": {"room": "ballroom", "mix": "lots"}}, "volume": 0.3}"#.utf8).write(to: store.url)
+    let odd = store.load()
+    #expect(odd.volume == 0.3 && odd.sound.space == SpaceSettings())
+  }
+}
+
+@Suite struct ControllerTests {
+  private func controller() -> (EQBarController, URL) {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    return (EQBarController(store: SettingsStore(directory: directory)), directory)      // never started: no audio is touched
+  }
+
+  @Test func linksBecomeCommands() throws {
+    func command(_ s: String) -> Command? { URL(string: s).flatMap(Command.init) }
+    #expect(command("eqbar://toggle") == .toggle)
+    #expect(command("EQBAR://ON") == .on)
+    #expect(command("eqbar://volume?set=60") == .volume(0.6))
+    #expect(command("eqbar://volume?set=900") == .volume(2))
+    #expect(command("eqbar://volume?set=nan") == nil)
+    #expect(command("eqbar://profile?name=Late%20Night") == .profile("Late Night"))
+    #expect(command("eqbar://profile/next") == .nextProfile)
+    #expect(command("eqbar://mic/toggle") == .microphone(nil))
+    #expect(command("eqbar://sleep?minutes=45") == .sleep(45))
+    #expect(command("eqbar://record") == nil)
+    #expect(command("eqbar://recording/start") == nil)
+    #expect(command("https://toggle") == nil)
+  }
+
+  @Test func profilesSaveRecallAndNoticeChanges() {
+    let (c, directory) = controller()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    c.updateSound { $0.space.crossfeed = 0.3 }
+    c.saveProfile(named: "Evening")
+    #expect(c.activeProfile?.name == "Evening" && !c.profileIsModified)
+    c.updateSound { $0.space.crossfeed = 0.9 }
+    #expect(c.profileIsModified)
+    c.saveProfile(named: "Loud")
+    #expect(c.perform(.profile("eve")))
+    #expect(c.settings.sound.space.crossfeed == 0.3)
+    c.nextProfile()
+    #expect(c.activeProfile?.name == "Loud")
+    c.saveProfile(named: "evening")                       // same name: replaced, not duplicated
+    #expect(c.settings.profiles.count == 2)
+    c.updateDevice(uid: "dac", name: "DAC") { $0.profileID = c.activeProfile?.id }
+    c.deleteProfile(id: c.activeProfile!.id)
+    #expect(c.settings.devices["dac"]?.profileID == nil && c.activeProfile == nil)
+    #expect(!c.perform(.profile("evening")))
+  }
+
+  @Test func profilesTravelBetweenMacs() throws {
+    let (c, directory) = controller()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    c.updateSound { $0.space.room = .plate; $0.impulse.path = "/private/room.wav" }
+    c.saveProfile(named: "Plate")
+    let data = try c.exportProfile(c.activeProfile!)
+    #expect(!String(decoding: data, as: UTF8.self).contains("private"))
+    #expect(c.importProfile(data) && c.activeProfile?.name == "Plate 2")
+    #expect(!c.importProfile(Data("{}".utf8)) && !c.importProfile(Data("nonsense".utf8)))
+  }
+
+  @Test func defaultAppsAreForgotten() {
+    let (c, directory) = controller()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    c.updateApp(key: "x", name: "X") { $0.volume = 0.5 }
+    #expect(c.settings.apps.count == 1)
+    c.updateApp(key: "x", name: "X") { $0.volume = 1 }
+    #expect(c.settings.apps.isEmpty)
+  }
+
+  @Test func switchesOnlyToNewlyConnectedChosenDevices() {
+    var chosen = DeviceSetting(); chosen.autoSwitch = true
+    let rules = ["buds": chosen, "tv": DeviceSetting()]
+    #expect(EQBarController.deviceToSwitchTo(before: ["mac"], now: ["mac", "buds"], settings: rules) == "buds")
+    #expect(EQBarController.deviceToSwitchTo(before: ["mac", "buds"], now: ["mac", "buds"], settings: rules) == nil)
+    #expect(EQBarController.deviceToSwitchTo(before: ["mac"], now: ["mac", "tv"], settings: rules) == nil)
+  }
+
+  @Test func sleepFadesOverTheLastHalfMinute() {
+    #expect(EQBarController.sleepLevel(remaining: 600) == 1)
+    #expect(EQBarController.sleepLevel(remaining: 15) == 0.25)
+    #expect(EQBarController.sleepLevel(remaining: 0) == 0)
+  }
+
+  @Test func headroomCoversTheFirstSixDecibels() {
+    var s = SoundSettings()
+    s.eq.mode = .expert
+    s.eq.expert = [EQBand(type: .peak, frequency: 100, gain: 4, q: 1)]
+    #expect(abs(SoundDesign.headroomDB(s, sampleRate: 48_000) + 4) < 0.05)
+    s.eq.expert[0].gain = 12
+    #expect(abs(SoundDesign.headroomDB(s, sampleRate: 48_000) + 9) < 0.05)
+    s.eq.autoPreamp = false
+    s.eq.preampDB = -2
+    #expect(SoundDesign.headroomDB(s, sampleRate: 48_000) == -2)
+  }
+
+  @Test func outputChannelsAreFoundAcrossStreams() {
+    #expect(TapEngine.pair(in: [2], preferred: (1, 2)) == ChannelPair(leftBuffer: 0, leftChannel: 0, rightBuffer: 0, rightChannel: 1))
+    #expect(TapEngine.pair(in: [1, 1], preferred: (1, 2)) == ChannelPair(leftBuffer: 0, leftChannel: 0, rightBuffer: 1, rightChannel: 0))
+    #expect(TapEngine.pair(in: [8], preferred: (3, 4)) == ChannelPair(leftBuffer: 0, leftChannel: 2, rightBuffer: 0, rightChannel: 3))
+    #expect(TapEngine.pair(in: [1], preferred: (1, 2))?.isMono == true)
+    #expect(TapEngine.pair(in: [], preferred: (1, 2)) == nil)
+  }
+
+  @Test func importsPerChannelFilters() throws {
+    let text = "Preamp: -3 dB\nChannel: L\nFilter 1: ON PK Fc 100 Hz Gain 3 dB Q 1\nChannel: all\nFilter 2: ON PK Fc 200 Hz Gain 2 dB Q 1"
+    let profile = try #require(ParametricEQParser.parse(text))
+    #expect(profile.bands.map(\.channel) == [.left, .both])
+    #expect(ParametricEQParser.parse(ParametricEQParser.format(profile))?.bands.map(\.channel) == [.left, .both])
   }
 }
 

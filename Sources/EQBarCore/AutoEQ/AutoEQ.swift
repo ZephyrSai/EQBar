@@ -1,7 +1,7 @@
 import Foundation
 
 /// A parametric EQ profile: what AutoEq publishes per headphone, and what Equalizer APO files contain.
-public struct ParametricProfile: Equatable {
+public struct ParametricProfile: Codable, Equatable {
   public var preampDB: Double
   public var bands: [EQBand]
 
@@ -18,6 +18,7 @@ public enum ParametricEQParser {
   public static func parse(_ text: String) -> ParametricProfile? {
     var preamp = 0.0
     var bands: [EQBand] = []
+    var channel = BandChannel.both
     for rawLine in text.split(whereSeparator: \.isNewline) {
       let line = rawLine.trimmingCharacters(in: .whitespaces)
       if line.isEmpty || line.hasPrefix("#") { continue }
@@ -26,6 +27,12 @@ public enum ParametricEQParser {
 
       if head.hasPrefix("preamp") {
         if let value = tokens.dropFirst().compactMap(Double.init).first { preamp = value }
+        continue
+      }
+      if head.hasPrefix("channel") {
+        // Equalizer APO: "Channel: L" applies to the filters that follow it.
+        let names = Set(tokens.dropFirst().map { $0.uppercased() })
+        channel = names == ["L"] ? .left : (names == ["R"] ? .right : .both)
         continue
       }
       guard head.hasPrefix("filter"), let onIndex = tokens.firstIndex(where: { $0 == "ON" || $0 == "OFF" }),
@@ -63,14 +70,19 @@ public enum ParametricEQParser {
       } else {
         q = 0.71
       }
-      bands.append(EQBand(type: type, frequency: frequency, gain: gain, q: q, enabled: enabled))
+      bands.append(EQBand(type: type, frequency: frequency, gain: gain, q: q, enabled: enabled, channel: channel))
     }
     return bands.isEmpty ? nil : ParametricProfile(preampDB: preamp, bands: bands)
   }
 
   public static func format(_ profile: ParametricProfile) -> String {
     var lines = [String(format: "Preamp: %.1f dB", profile.preampDB)]
+    var channel = BandChannel.both
     for (i, band) in profile.bands.enumerated() {
+      if band.channel != channel {
+        channel = band.channel
+        lines.append("Channel: " + (channel == .both ? "all" : channel.shortName))
+      }
       let code: String
       switch band.type {
       case .peak: code = "PK"

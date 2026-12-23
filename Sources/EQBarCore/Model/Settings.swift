@@ -1,77 +1,32 @@
 import Foundation
 
-public enum CrossfeedLevel: String, Codable, CaseIterable {
-  case off, light, medium, strong
+// MARK: - Apps
 
-  public var title: String {
-    switch self {
-    case .off: return "Off"
-    case .light: return "Light"
-    case .medium: return "Medium"
-    case .strong: return "Strong"
-    }
-  }
-}
-
-public enum RoomType: Int, Codable, CaseIterable {
-  case none = -1
-  case smallRoom = 0, mediumRoom, largeRoom, mediumHall, largeHall, plate
-  case mediumChamber, largeChamber, cathedral, largeRoom2, mediumHall2, mediumHall3, largeHall2
-
-  public var title: String {
-    switch self {
-    case .none: return "Dry (no room)"
-    case .smallRoom: return "Small Room"
-    case .mediumRoom: return "Medium Room"
-    case .largeRoom: return "Large Room"
-    case .largeRoom2: return "Large Room 2"
-    case .mediumHall: return "Medium Hall"
-    case .mediumHall2: return "Medium Hall 2"
-    case .mediumHall3: return "Medium Hall 3"
-    case .largeHall: return "Concert Hall"
-    case .largeHall2: return "Concert Hall 2"
-    case .plate: return "Plate"
-    case .mediumChamber: return "Medium Chamber"
-    case .largeChamber: return "Large Chamber"
-    case .cathedral: return "Cathedral"
-    }
-  }
-
-  /// Ordered roughly by size for the picker.
-  public static let menuOrder: [RoomType] = [
-    .none, .smallRoom, .mediumRoom, .largeRoom, .largeRoom2, .mediumChamber, .largeChamber,
-    .mediumHall, .mediumHall2, .mediumHall3, .largeHall, .largeHall2, .cathedral, .plate
-  ]
-}
-
-public struct SpatialSettings: Codable, Equatable {
-  public var enabled = false
-  public var output: SpatialOutputKind = .auto
-  public var room: RoomType = .mediumRoom
-  /// Wet/dry blend of the room, 0–100.
-  public var roomAmount = 25.0
-  /// Angle of each virtual speaker from centre, in degrees.
-  public var speakerAngle = 30.0
-  /// Apple's newer renderer with the user's personalized HRTF. Much heavier (its rooms are convolution
-  /// reverbs), so it's opt-in.
-  public var personalizedHRTF = false
-
-  public init() {}
-}
-
-public struct AppVolume: Codable, Equatable {
+public struct AppSetting: Codable, Equatable {
+  public var name = ""
   /// 0–1.5; above 1 boosts up to +6 dB.
   public var volume = 1.0
   public var muted = false
-  public var name = ""
+  /// Bass, mid, treble… ten bands just for this app; empty means flat.
+  public var eq: [Double] = []
+  /// Device this app always plays on; nil follows the main output.
+  public var outputUID: String?
+  /// Calls and assistants: other apps step back while this one is talking.
+  public var priority = false
+  /// Leave the app alone completely.
+  public var ignored = false
 
-  public init(volume: Double = 1, muted: Bool = false, name: String = "") {
+  public init(name: String = "", volume: Double = 1, muted: Bool = false) {
+    self.name = name
     self.volume = volume
     self.muted = muted
-    self.name = name
   }
 
-  public var isDefault: Bool { abs(volume - 1) < 0.001 && !muted }
+  public var hasEQ: Bool { eq.contains { abs($0) > 0.01 } }
+  /// True when the app can simply be part of the general mix.
+  public var isDefault: Bool {
+    abs(volume - 1) < 0.001 && !muted && !hasEQ && outputUID == nil && !priority && !ignored
+  }
 }
 
 public struct PluginDescriptor: Codable, Hashable {
@@ -99,21 +54,114 @@ public struct PluginSetting: Codable, Equatable, Identifiable {
   public init(descriptor: PluginDescriptor) { self.descriptor = descriptor }
 }
 
+// MARK: - Outputs
+
+/// What EQBar remembers about one output device.
+public struct DeviceSetting: Codable, Equatable {
+  public var name = ""
+  /// Switch to this device whenever it's connected.
+  public var autoSwitch = false
+  /// Sound profile to load when this device becomes the output.
+  public var profileID: UUID?
+  /// Lip-sync delay in milliseconds.
+  public var delay = 0.0
+  /// Level when it plays along with the main output, in dB.
+  public var trim = 0.0
+
+  public init(name: String = "") { self.name = name }
+
+  public var isDefault: Bool { !autoSwitch && profileID == nil && delay == 0 && trim == 0 }
+}
+
+public enum MenuBarStyle: String, Codable, CaseIterable {
+  case icon, rate, volume, profile
+
+  public var title: String {
+    switch self {
+    case .icon: return "Icon Only"
+    case .rate: return "Icon and Sample Rate"
+    case .volume: return "Icon and Volume"
+    case .profile: return "Icon and Profile"
+    }
+  }
+}
+
+public enum RecordingFormat: String, Codable, CaseIterable {
+  case aac, alac, wav
+
+  public var title: String {
+    switch self {
+    case .aac: return "AAC (small)"
+    case .alac: return "Apple Lossless"
+    case .wav: return "WAV"
+    }
+  }
+
+  public var fileExtension: String { self == .wav ? "wav" : "m4a" }
+}
+
+// MARK: - Shortcuts
+
+public enum ShortcutAction: String, Codable, CaseIterable {
+  case toggle, menu, compare, nextProfile, nextOutput, muteMicrophone, appLouder, appQuieter
+
+  public var title: String {
+    switch self {
+    case .toggle: return "Turn EQBar on or off"
+    case .menu: return "Open EQBar"
+    case .compare: return "Compare with original"
+    case .nextProfile: return "Next profile"
+    case .nextOutput: return "Next output"
+    case .muteMicrophone: return "Mute the microphone"
+    case .appLouder: return "Front app louder"
+    case .appQuieter: return "Front app quieter"
+    }
+  }
+}
+
+public struct Shortcut: Codable, Equatable {
+  public var keyCode: UInt32
+  /// Carbon modifier flags (cmdKey, optionKey, …).
+  public var modifiers: UInt32
+  public var label: String
+
+  public init(keyCode: UInt32, modifiers: UInt32, label: String) {
+    self.keyCode = keyCode
+    self.modifiers = modifiers
+    self.label = label
+  }
+}
+
+// MARK: - Everything
+
 public struct AppSettings: Codable, Equatable {
   public var enabled = true
   /// 0–2; above 1 is boost (up to +12 dB).
   public var volume = 1.0
   public var balance = 0.0
   public var muted = false
-  public var eq = EQSettings()
-  public var spatial = SpatialSettings()
-  public var crossfeed: CrossfeedLevel = .off
-  /// 0 = mono, 1 = unchanged, 2 = extra wide.
-  public var stereoWidth = 1.0
+  public var swapChannels = false
   public var limiter = true
-  public var appVolumes: [String: AppVolume] = [:]
-  public var plugins: [PluginSetting] = []
+
+  public var sound = SoundSettings()
+  public var profiles: [SoundProfile] = []
+  public var activeProfile: UUID?
   public var userPresets: [EQPreset] = []
+  public var plugins: [PluginSetting] = []
+
+  public var apps: [String: AppSetting] = [:]
+  /// How far other apps drop while a priority app is talking, in dB.
+  public var duckingDepth = 14.0
+
+  public var devices: [String: DeviceSetting] = [:]
+  /// Devices that play along with the main output.
+  public var alsoPlayOn: [String] = []
+  /// Keep the output running during silence, for DACs that clip the first moment of sound.
+  public var keepAwake = false
+
+  public var recordingFormat: RecordingFormat = .aac
+  public var menuBarStyle: MenuBarStyle = .icon
+  public var shortcuts: [String: Shortcut] = [:]
   public var showSpectrum = true
   /// Volume keys continue past 100% into boost, and control outputs without their own volume (HDMI).
   /// Needs the Accessibility permission.
@@ -141,30 +189,101 @@ extension AppSettings {
     volume = c.value(.volume, d.volume)
     balance = c.value(.balance, d.balance)
     muted = c.value(.muted, d.muted)
-    eq = c.value(.eq, d.eq)
-    spatial = c.value(.spatial, d.spatial)
-    crossfeed = c.value(.crossfeed, d.crossfeed)
-    stereoWidth = c.value(.stereoWidth, d.stereoWidth)
+    swapChannels = c.value(.swapChannels, d.swapChannels)
     limiter = c.value(.limiter, d.limiter)
-    appVolumes = c.value(.appVolumes, d.appVolumes)
-    plugins = c.value(.plugins, d.plugins)
+    sound = c.value(.sound, d.sound)
+    profiles = c.value(.profiles, d.profiles)
+    activeProfile = c.value(.activeProfile, d.activeProfile)
     userPresets = c.value(.userPresets, d.userPresets)
+    plugins = c.value(.plugins, d.plugins)
+    apps = c.value(.apps, d.apps)
+    duckingDepth = c.value(.duckingDepth, d.duckingDepth)
+    devices = c.value(.devices, d.devices)
+    alsoPlayOn = c.value(.alsoPlayOn, d.alsoPlayOn)
+    keepAwake = c.value(.keepAwake, d.keepAwake)
+    recordingFormat = c.value(.recordingFormat, d.recordingFormat)
+    menuBarStyle = c.value(.menuBarStyle, d.menuBarStyle)
+    shortcuts = c.value(.shortcuts, d.shortcuts)
     showSpectrum = c.value(.showSpectrum, d.showSpectrum)
     volumeKeys = c.value(.volumeKeys, d.volumeKeys)
     accessibilityPrompted = c.value(.accessibilityPrompted, d.accessibilityPrompted)
+    if !c.contains(.sound) { adoptVersion1(try LegacySettings(from: decoder)) }
+  }
+
+  /// Carries an EQBar 1.0 settings file over: same equalizer, apps, closest matching space.
+  private mutating func adoptVersion1(_ old: LegacySettings) {
+    sound.eq = old.eq
+    switch old.crossfeed {
+    case "light": sound.space.crossfeed = 0.2
+    case "medium": sound.space.crossfeed = 0.4
+    case "strong": sound.space.crossfeed = 0.6
+    default: break
+    }
+    if old.stereoWidth <= 0.05 {
+      sound.space.mono = true
+    } else {
+      sound.space.width = min(1.6, max(0.5, old.stereoWidth))
+    }
+    let rooms: [Int: Room] = [0: .small, 1: .medium, 2: .large, 3: .mediumHall, 4: .largeHall, 5: .plate, 6: .mediumChamber,
+                              7: .largeChamber, 8: .cathedral, 9: .large, 10: .mediumHall, 11: .mediumHall, 12: .largeHall]
+    if let room = rooms[old.spatial.room] {
+      sound.space.room = room
+      sound.space.mix = min(1, max(0, old.spatial.roomAmount / 100))
+      sound.space.roomEnabled = old.spatial.enabled
+    }
+    for (key, app) in old.appVolumes { apps[key] = AppSetting(name: app.name, volume: app.volume, muted: app.muted) }
   }
 }
 
-extension SpatialSettings {
-  public init(from decoder: Decoder) throws {
+/// The parts of the 1.0 file that moved.
+private struct LegacySettings: Decodable {
+  struct Spatial: Decodable {
+    var enabled = false, room = 1, roomAmount = 25.0
+    enum CodingKeys: String, CodingKey { case enabled, room, roomAmount }
+    init() {}
+    init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self), d = Spatial()
+      enabled = c.value(.enabled, d.enabled)
+      room = c.value(.room, d.room)
+      roomAmount = c.value(.roomAmount, d.roomAmount)
+    }
+  }
+
+  let eq: EQSettings, crossfeed: String, stereoWidth: Double, spatial: Spatial, appVolumes: [String: AppSetting]
+  enum CodingKeys: String, CodingKey { case eq, crossfeed, stereoWidth, spatial, appVolumes }
+
+  init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
-    let d = SpatialSettings()
-    enabled = c.value(.enabled, d.enabled)
-    output = c.value(.output, d.output)
-    room = c.value(.room, d.room)
-    roomAmount = c.value(.roomAmount, d.roomAmount)
-    speakerAngle = c.value(.speakerAngle, d.speakerAngle)
-    personalizedHRTF = c.value(.personalizedHRTF, d.personalizedHRTF)
+    eq = c.value(.eq, EQSettings())
+    crossfeed = c.value(.crossfeed, "off")
+    stereoWidth = c.value(.stereoWidth, 1)
+    spatial = c.value(.spatial, Spatial())
+    appVolumes = c.value(.appVolumes, [:])
+  }
+}
+
+extension AppSetting {
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self), d = AppSetting()
+    name = c.value(.name, d.name)
+    volume = c.value(.volume, d.volume)
+    muted = c.value(.muted, d.muted)
+    eq = c.value(.eq, d.eq)
+    if eq.count != GraphicEQ.frequencies.count { eq = [] }
+    outputUID = c.value(.outputUID, d.outputUID)
+    priority = c.value(.priority, d.priority)
+    ignored = c.value(.ignored, d.ignored)
+  }
+}
+
+extension DeviceSetting {
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self), d = DeviceSetting()
+    name = c.value(.name, d.name)
+    autoSwitch = c.value(.autoSwitch, d.autoSwitch)
+    profileID = c.value(.profileID, d.profileID)
+    delay = c.value(.delay, d.delay)
+    trim = c.value(.trim, d.trim)
   }
 }
 
@@ -179,9 +298,22 @@ public final class SettingsStore {
   }
 
   public func load() -> AppSettings {
-    guard let data = try? Data(contentsOf: url),
-          let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else { return AppSettings() }
-    return settings
+    guard let data = try? Data(contentsOf: url) else { return AppSettings() }
+    if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["sound"] == nil {
+      keep(data, as: "settings-1.0.json")       // before the first 2.0 save replaces it
+    }
+    do {
+      return try JSONDecoder().decode(AppSettings.self, from: data)
+    } catch {
+      NSLog("EQBar: settings file is damaged, starting fresh: \(error)")
+      keep(data, as: "settings-damaged.json")
+      return AppSettings()
+    }
+  }
+
+  private func keep(_ data: Data, as name: String) {
+    let copy = url.deletingLastPathComponent().appendingPathComponent(name)
+    if !FileManager.default.fileExists(atPath: copy.path) { try? data.write(to: copy, options: .atomic) }
   }
 
   public func save(_ settings: AppSettings) {

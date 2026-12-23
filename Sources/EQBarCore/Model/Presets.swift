@@ -6,6 +6,7 @@ public struct EQPreset: Codable, Equatable, Identifiable {
   public var mode: EQMode
   public var basic: BasicGains?
   public var graphic: [Double]?
+  public var fine: [Double]?
   public var expert: [EQBand]?
   /// nil means "use auto preamp".
   public var preampDB: Double?
@@ -13,12 +14,13 @@ public struct EQPreset: Codable, Equatable, Identifiable {
   public var isBuiltIn: Bool { id.hasPrefix("builtin.") }
 
   public init(id: String = UUID().uuidString, name: String, mode: EQMode,
-              basic: BasicGains? = nil, graphic: [Double]? = nil, expert: [EQBand]? = nil, preampDB: Double? = nil) {
+              basic: BasicGains? = nil, graphic: [Double]? = nil, fine: [Double]? = nil, expert: [EQBand]? = nil, preampDB: Double? = nil) {
     self.id = id
     self.name = name
     self.mode = mode
     self.basic = basic
     self.graphic = graphic
+    self.fine = fine
     self.expert = expert
     self.preampDB = preampDB
   }
@@ -53,6 +55,8 @@ public enum BuiltInPresets {
   ]
 
   public static let basicFlat = EQPreset(id: "builtin.basic-flat", name: "Flat", mode: .basic, basic: BasicGains())
+  public static let fineFlat = EQPreset(id: "builtin.fine-flat", name: "Flat", mode: .fine,
+                                        fine: Array(repeating: 0, count: GraphicEQ.fineFrequencies.count))
   public static let expertFlat = EQPreset(id: "builtin.expert-flat", name: "Flat", mode: .expert,
                                           expert: EQSettings.defaultExpert)
 
@@ -60,6 +64,7 @@ public enum BuiltInPresets {
     switch mode {
     case .basic: return [basicFlat]
     case .advanced: return advanced
+    case .fine: return [fineFlat]
     case .expert: return [expertFlat]
     }
   }
