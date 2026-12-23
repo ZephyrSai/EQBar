@@ -191,6 +191,21 @@ public enum Devices {
     (try? AudioObject.get(id, .init(kAudioDevicePropertyNominalSampleRate), initial: Float64(0))) ?? 0
   }
 
+  public static func supportedRates(_ id: AudioDeviceID) -> [ClosedRange<Double>] {
+    AudioObject.getArray(id, .init(kAudioDevicePropertyAvailableNominalSampleRates), of: AudioValueRange.self)
+      .filter { $0.mMinimum <= $0.mMaximum }.map { $0.mMinimum...$0.mMaximum }
+  }
+
+  /// The most frames a device takes in one go.
+  public static func largestBlock(_ id: AudioObjectID) -> UInt32? {
+    guard let range = try? AudioObject.get(id, .init(kAudioDevicePropertyBufferFrameSizeRange), initial: AudioValueRange()), range.mMaximum > 0 else { return nil }
+    return UInt32(range.mMaximum)
+  }
+
+  /// Some virtual devices only take very short blocks. In a group every device has to use the same size,
+  /// and that makes all of them stutter.
+  public static func canPlayAlong(_ id: AudioDeviceID) -> Bool { (largestBlock(id) ?? 512) >= 512 }
+
   public static func outputChannelCount(_ id: AudioDeviceID) -> Int {
     AudioObject.bufferChannels(id, scope: kAudioObjectPropertyScopeOutput).reduce(0, +)
   }

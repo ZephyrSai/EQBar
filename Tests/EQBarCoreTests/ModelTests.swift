@@ -313,3 +313,59 @@ import Testing
     #expect(EQBarController.softwareGain(volume: 0, deviceHasVolume: false) == 0)
   }
 }
+
+@Suite struct RateMatcherTests {
+  private final class Bench {
+    var rates: [String: Double], writes: [String] = [], jittery: Set<String> = []
+    let supported: [String: [ClosedRange<Double>]]
+    init(_ devices: [String: (now: Double, can: [Double])]) {
+      rates = devices.mapValues(\.now)
+      supported = devices.mapValues { $0.can.map { $0...$0 } }
+    }
+    lazy var matcher = RateMatcher(read: { [unowned self] in self.rates[$0] ?? 0 },
+                                   write: { [unowned self] in self.writes.append("\($0) \(Int($1))"); if self.rates[$0] != nil { self.rates[$0] = $1 } },
+                                   supported: { [unowned self] in self.supported[$0] ?? [] },
+                                   steady: { [unowned self] in !self.jittery.contains($0) })
+  }
+
+  @Test func onlyTheExtraDeviceChangesAndGoesBack() {
+    let b = Bench(["dac": (96_000, [48_000, 96_000]), "tv": (48_000, [48_000, 96_000])])
+    #expect(b.matcher.match(main: "dac", extras: ["tv"]) == ["tv"])
+    #expect(b.rates == ["dac": 96_000, "tv": 96_000])
+    #expect(b.matcher.match(main: "dac", extras: ["tv"]) == ["tv"])       // again: nothing to do, nothing forgotten
+    #expect(b.writes.count == 1)
+    b.matcher.giveBack(except: ["dac", "tv"])
+    #expect(b.rates["tv"] == 96_000)
+    b.matcher.giveBack()
+    #expect(b.rates == ["dac": 96_000, "tv": 48_000])
+  }
+
+  @Test func theBestSharedRateWinsWhenTheMainOneDoesntFit() {
+    let b = Bench(["dac": (192_000, [44_100, 48_000, 96_000, 192_000]), "buds": (48_000, [44_100, 48_000])])
+    #expect(b.matcher.match(main: "dac", extras: ["buds"]) == ["buds"])
+    #expect(b.rates == ["dac": 48_000, "buds": 48_000])
+    b.matcher.giveBack()
+    #expect(b.rates["dac"] == 192_000)
+  }
+
+  @Test func aRateYouPickYourselfIsKept() {
+    let b = Bench(["dac": (96_000, [48_000, 96_000, 192_000]), "tv": (48_000, [48_000, 96_000, 192_000])])
+    _ = b.matcher.match(main: "dac", extras: ["tv"])
+    b.rates["tv"] = 192_000
+    b.matcher.giveBack()
+    #expect(b.rates["tv"] == 192_000)
+    b.rates["dac"] = 192_000
+    #expect(b.matcher.match(main: "dac", extras: ["tv"]) == ["tv"])
+    b.matcher.giveBack()
+    #expect(b.rates == ["dac": 192_000, "tv": 192_000])
+  }
+
+  @Test func aDeviceWithNoSharedRateStaysOut() {
+    let b = Bench(["dac": (96_000, [96_000]), "phone": (8_000, [8_000]), "tv": (48_000, [48_000, 96_000])])
+    #expect(b.matcher.match(main: "dac", extras: ["phone", "tv"]) == ["tv"])
+    #expect(b.rates == ["dac": 96_000, "phone": 8_000, "tv": 96_000])
+    #expect(b.matcher.match(main: "dac", extras: ["gone"]) == [])
+    b.jittery = ["tv"]
+    #expect(b.matcher.match(main: "dac", extras: ["tv"]) == [])
+  }
+}

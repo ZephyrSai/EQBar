@@ -22,6 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     if DebugSnapshots.runIfRequested(controller: controller) { return }
+    if let devices = ProcessInfo.processInfo.environment["EQBAR_SELFTEST"] {
+      let list = devices.split(separator: ",").map(String.init)
+      exit(SelfTest.run(devices: list.filter { $0 != "quick" }, quick: list.contains("quick")) ? 0 : 1)
+    }
     // Only one copy may process audio. Settle that before creating anything.
     guard let runningPID = SingleInstance.acquire() else { return launch() }
     switch SingleInstance.ask(about: runningPID) {

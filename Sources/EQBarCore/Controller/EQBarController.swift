@@ -77,6 +77,7 @@ public final class EQBarController {
   private var defaultDeviceListener: PropertyListener?
   private var deviceListListener: PropertyListener?
   private var rateListeners: [PropertyListener] = []
+  private let rateMatcher = RateMatcher()          // engine queue only
   private var processListener: PropertyListener?
   private var hardwareVolumeListener: PropertyListener?
   private var hardwareMuteListener: PropertyListener?
@@ -124,7 +125,7 @@ public final class EQBarController {
       store.save(settings)
     }
     let old = detachAll()
-    engineQueue.sync { old.forEach { $0.stop() } }
+    engineQueue.sync { old.forEach { $0.stop() }; rateMatcher.giveBack() }
   }
 
   public func setEnabled(_ enabled: Bool) {
@@ -273,7 +274,7 @@ public final class EQBarController {
     rebuildWork?.cancel()
     buildToken += 1
     let old = detachAll()
-    if !old.isEmpty { engineQueue.async { old.forEach { $0.stop() } } }
+    if !old.isEmpty { engineQueue.async { [rateMatcher] in old.forEach { $0.stop() }; rateMatcher.giveBack() } }
   }
 
   /// The engines that should be running: the main one first.
@@ -330,9 +331,13 @@ public final class EQBarController {
     if engine == nil { status = .starting }
     notify()
     // Core Audio setup takes a few tens of milliseconds; keep it off the main thread.
-    engineQueue.async { [weak self] in
+    let playing = Set([mainSpec.deviceUID] + mainSpec.alsoPlayOn)
+    engineQueue.async { [weak self, rateMatcher] in
       stale.forEach { $0.stop() }
-      let results = missing.map { spec in (spec, Result { try TapEngine(spec: spec) }) }
+      rateMatcher.giveBack(except: mainSpec.alsoPlayOn.isEmpty ? [] : playing)
+      let results = missing.map { spec in
+        (spec, Result { try TapEngine(spec: spec, joining: rateMatcher.match(main: spec.deviceUID, extras: spec.alsoPlayOn)) })
+      }
       DispatchQueue.main.async {
         guard let self, token == self.buildToken else {
           for case (_, .success(let engine)) in results { engine.stop() }
@@ -353,6 +358,9 @@ public final class EQBarController {
     case .success(let engine):
       if isMain {
         self.engine = engine
+        if let left = spec.alsoPlayOn.first(where: { uid in !engine.devices.contains { $0.uid == uid } }) {
+          notice = "\(settings.devices[left]?.name ?? "One output") can't play along with \(outputDeviceName)."
+        }
         preparePlugins()
         refreshImpulse()
         if let recorder, recorder.sampleRate != engine.sampleRate { stopRecording() }
@@ -376,10 +384,15 @@ public final class EQBarController {
   }
 
   private func listenToRates() {
-    rateListeners = ([engine].compactMap { $0 } + routes.values).map { engine in
+    let engines: [TapEngine] = [engine].compactMap { $0 } + routes.values
+    rateListeners = engines.flatMap { engine -> [PropertyListener] in
       let rate = engine.sampleRate
-      return PropertyListener(engine.deviceID, .init(kAudioDevicePropertyNominalSampleRate)) { [weak self] in
-        if Devices.nominalSampleRate(engine.deviceID) != rate { self?.scheduleRebuild(force: true) }
+      return engine.devices.map { device in
+        let check: () -> Void = { [weak self] in
+          if Devices.nominalSampleRate(device.id) != rate { self?.scheduleRebuild(force: true) }
+        }
+        check()        // it may have changed while the engine was being built
+        return PropertyListener(device.id, .init(kAudioDevicePropertyNominalSampleRate), handler: check)
       }
     }
   }

@@ -49,13 +49,14 @@ public final class TapEngine {
   private var procID: AudioDeviceIOProcID?
   private var stopped = false
 
-  public init(spec: EngineSpec) throws {
+  /// `joining`: the extra devices that run at the main device's rate, if not all of them do.
+  public init(spec: EngineSpec, joining: [String]? = nil) throws {
     self.spec = spec
     guard let device = Devices.id(uid: spec.deviceUID) else {
       throw CoreAudioError(status: OSStatus(kAudioHardwareBadDeviceError), context: "Finding the output device")
     }
     deviceID = device
-    let extras = spec.alsoPlayOn.filter { $0 != spec.deviceUID }.compactMap { uid in Devices.id(uid: uid).map { ($0, uid) } }
+    let extras = (joining ?? spec.alsoPlayOn).filter { $0 != spec.deviceUID }.compactMap { uid in Devices.id(uid: uid).map { ($0, uid) } }
     devices = ([(device, spec.deviceUID)] + extras).map { ($0.0, $0.1, Devices.outputLatency($0.0)) }
 
     // Make sure EQBar's own audio is never captured (that would be a feedback loop).
@@ -100,6 +101,7 @@ public final class TapEngine {
       var aggregate = AudioObjectID(kAudioObjectUnknown)
       try check(AudioHardwareCreateAggregateDevice(description as CFDictionary, &aggregate), "Creating aggregate device")
       built.aggregate = aggregate
+      if devices.count > 1 { Self.steadyBuffer(aggregate, devices: devices.map(\.id)) }
 
       // 3. Work out where each tap's channels and each output's stereo pair sit in the I/O buffers.
       let rate = Devices.nominalSampleRate(aggregate)
@@ -159,6 +161,16 @@ public final class TapEngine {
     var tap = AudioObjectID(kAudioObjectUnknown)
     try check(AudioHardwareCreateProcessTap(description, &tap), "Creating process tap")
     return tap
+  }
+
+  /// A group takes the smallest block size any member asks for, which can be too short for the others and
+  /// makes them stutter. Nothing here needs low latency, so give every device a comfortable block.
+  private static func steadyBuffer(_ aggregate: AudioObjectID, devices: [AudioDeviceID]) {
+    func size(_ id: AudioObjectID) -> UInt32 { (try? AudioObject.get(id, .init(kAudioDevicePropertyBufferFrameSize), initial: UInt32(0))) ?? 0 }
+    let rate = Devices.nominalSampleRate(aggregate)
+    var wanted = max(UInt32(rate > 100_000 ? 2048 : rate > 50_000 ? 1024 : 512), devices.map(size).max() ?? 0)
+    wanted = min(wanted, Devices.largestBlock(aggregate) ?? wanted)
+    if size(aggregate) != wanted { try? AudioObject.set(aggregate, .init(kAudioDevicePropertyBufferFrameSize), wanted) }
   }
 
   private static func destroy(aggregate: AudioObjectID, taps: [AudioObjectID]) {
