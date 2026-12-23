@@ -42,11 +42,11 @@ public enum SoundDesign {
 
   /// How far the level is lowered before the filters. The first 6 dB of boost are fully covered; beyond
   /// that half is, and the limiter catches the rare peaks, so a big bass curve doesn't turn into a big
-  /// drop in volume.
-  public static func headroomDB(_ s: SoundSettings, volumeDB: Double = 0, sampleRate: Double) -> Double {
+  /// drop in volume. Without the limiter, all of it is covered.
+  public static func headroomDB(_ s: SoundSettings, volumeDB: Double = 0, limiter: Bool = true, sampleRate: Double) -> Double {
     if s.eq.enabled && !s.eq.autoPreamp { return s.eq.preampDB }
     let peak = max(0, EQMath.peakGain(curveBands(s, volumeDB: volumeDB), sampleRate: sampleRate))
-    return -(min(peak, 6) + max(0, peak - 6) * 0.5)
+    return limiter ? -(min(peak, 6) + max(0, peak - 6) * 0.5) : -peak
   }
 
   static func add(_ bands: [EQBand], bank: Int, to p: UnsafeMutablePointer<CSParams>, sampleRate: Double) {
@@ -76,7 +76,7 @@ public enum SoundDesign {
     for pair in voice(s.tone.voice) {
       cs_params_add(p, Int32(CS_VOICE), coefficients(pair.mid, rate), coefficients(pair.side, rate))
     }
-    p.pointee.headroom = pow(10, headroomDB(s, volumeDB: situation.volumeDB, sampleRate: rate) / 20)
+    p.pointee.headroom = pow(10, headroomDB(s, volumeDB: situation.volumeDB, limiter: situation.limiter, sampleRate: rate) / 20)
     p.pointee.warmth = Float(s.bass.enabled ? clamp(s.bass.warmth) : 0)
     p.pointee.clarity = Float(clamp(s.tone.clarity))
     p.pointee.tube = Float(clamp(s.tone.tube))

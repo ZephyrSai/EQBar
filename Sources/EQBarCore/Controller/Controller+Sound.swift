@@ -8,7 +8,8 @@ extension EQBarController {
   // MARK: - Equalizer
 
   public var effectivePreampDB: Double {
-    SoundDesign.headroomDB(settings.sound, volumeDB: settings.sound.level.lowVolume ? volumeDB : 0, sampleRate: sampleRate)
+    SoundDesign.headroomDB(settings.sound, volumeDB: settings.sound.level.lowVolume ? volumeDB : 0,
+                           limiter: settings.limiter, sampleRate: sampleRate)
   }
 
   /// The whole tone curve (equalizer, bass, headphone and low-volume correction, without preamp).

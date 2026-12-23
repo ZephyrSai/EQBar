@@ -24,7 +24,7 @@ Measured on an Apple M4 Pro with the output at 96 kHz. Memory is what Activity M
 
 **Equalizer**
 - **Basic** (bass, mid, treble), **10 bands** with 18 presets, **31 bands**, and **Expert** with up to 64 parametric bands: seven filter types, for both ears or one. Drag bands in the graph, scroll to change their width.
-- Automatic preamp, so boosts can't clip, and a live spectrum behind the curve.
+- Automatic preamp that makes room for your boosts, and a live spectrum behind the curve.
 - Your own presets. Reads Equalizer APO and AutoEq `ParametricEQ.txt` files and eqMac preset exports, and writes `ParametricEQ.txt`.
 
 **Headphone correction**

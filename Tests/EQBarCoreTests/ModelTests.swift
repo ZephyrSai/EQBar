@@ -1,3 +1,4 @@
+import CSound
 import Foundation
 import Testing
 @testable import EQBarCore
@@ -236,6 +237,13 @@ import Testing
     #expect(abs(SoundDesign.headroomDB(s, sampleRate: 48_000) + 4) < 0.05)
     s.eq.expert[0].gain = 12
     #expect(abs(SoundDesign.headroomDB(s, sampleRate: 48_000) + 9) < 0.05)
+    // Without the limiter nothing catches the rest, so all of the boost is covered.
+    #expect(abs(SoundDesign.headroomDB(s, limiter: false, sampleRate: 48_000) + 12) < 0.05)
+    var situation = SoundDesign.Situation(sampleRate: 48_000)
+    situation.limiter = false
+    let p = SoundDesign.parameters(s, situation)
+    #expect(abs(20 * log10(p.pointee.headroom) + 12) < 0.05)
+    cs_params_free(p)
     s.eq.autoPreamp = false
     s.eq.preampDB = -2
     #expect(SoundDesign.headroomDB(s, sampleRate: 48_000) == -2)
