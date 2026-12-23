@@ -1,3 +1,4 @@
+import Accelerate
 import CSound
 import Foundation
 import Testing
@@ -98,6 +99,23 @@ private let rates = [44_100.0, 96_000, 192_000, 768_000]
     let window = tail[(centre - half)..<(centre + half)], deviation = rms(window)
     let outside = Double(window.filter { abs($0) > deviation }.count) / Double(window.count)
     #expect(outside / 0.3173 > 0.8, "\(room) \(outside / 0.3173)")
+  }
+
+  @Test(arguments: Room.allCases) func roomsDontRing(room: Room) {
+    // A tail that repeats itself sounds metallic, like a drain pipe. Compare it with itself, later.
+    let r = left(response(room, mix: 1, rate: 48_000, seconds: 0.7)), start = 4_800 + Int(room.shape.preDelay * 48_000)
+    // Flatten the decay first, so the start doesn't outweigh the rest.
+    let tail = (0..<16_384).map { r[start + $0] * pow(10, 3 * Double($0) / 48_000 / room.shape.rt60) }
+    let energy = tail.reduce(0) { $0 + $1 * $1 }
+    var worst = 0.0
+    tail.withUnsafeBufferPointer { t in
+      for lag in 240..<6_000 {
+        var sum = 0.0
+        vDSP_dotprD(t.baseAddress!, 1, t.baseAddress! + lag, 1, &sum, vDSP_Length(t.count - lag))
+        worst = max(worst, abs(sum) / energy)
+      }
+    }
+    #expect(worst < 0.17, "\(room) repeats itself: \(worst)")
   }
 
   @Test func tailsDieAway() {
